@@ -1,2 +1,48 @@
 # PEN-CV1826-MINECRAFT
-为cv1826芯片的词典笔制作独有的我的世界程序，创造cvi词典笔的盛世
+
+为 CV1826 词典笔制作的 Minecraft 原版风格移植与原生渲染实验项目。
+
+## 当前状态
+
+- PenOS/Falcon mini-app，App ID：`6d696e6563726166`
+- 原生软件世界渲染：原始生物群系、结构、装饰、洞穴/峡谷/矿物子集
+- 临时世界创建、区块异步加载、场景/背包保存与重新进入
+- Canvas 安全帧输出路径，保留 JS Canvas 回退
+- 针对 CV1826 设备的 800×254 世界界面布局、触控移动和拖动视角
+- 世界帧传输与 Canvas 局部重绘优化；创建存档使用 PenOS 兼容的 `statx` 文件身份回退
+
+## 构建与安装
+
+需要 Windows/ARM 构建工具链、CMake、Ninja、Python、Node.js，以及 Falcon mini-app CLI。
+
+```powershell
+cd tools/minecraft-archive-review/Minecraft-main
+$env:PYTHONUTF8='1'
+cmake --build jsapi/build/zig-armv7 --parallel 4
+cd ui
+pnpm install --frozen-lockfile
+pnpm exec tsc --noEmit
+# 使用项目内 pack-local.cjs 生成 AMR
+node pack-local.cjs
+```
+
+安装到设备：
+
+```sh
+miniapp_cli install 6d696e6563726166.1_0_19.amr
+miniapp_cli start 6d696e6563726166
+```
+
+## 安全与存档说明
+
+设备端创建的是临时测试世界，默认位于 `/tmp/mc/*`，重启后可能丢失，不会自动替换用户原版存档。项目不会把 Surface 指针当作 native 指针，也不会直接写 `/dev/fb0`。
+
+## 性能说明
+
+设备端为软件渲染；Canvas 没有可用的 `ImageData` 上传接口，因此使用受支持的 Canvas 绘制调用提交安全帧。世界模式采用更细的中央采样、外围局部重绘、原生帧缓存与区块视距自适应。真实帧率请以设备日志中的 `MINECRAFT_RENDER_STATS` 为准。
+
+## 版权与侵权联系
+
+> **本项目基于 POSC 社区奠基人 wyxdlz54188 创作，如有其他侵权内容请联系我删除。**
+
+本项目使用的 Minecraft、Mojang/Microsoft 及相关美术资源、名称和商标归其各自权利人所有。本仓库不主张拥有这些第三方权利；如需再分发，请先确认相应许可。
