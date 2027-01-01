@@ -100,6 +100,7 @@ function make(options = {}) {
     player: { x: 10, y: 65, z: 12 }, size: [5120, 256, 5120], stream: { ...stream },
     scene: { ticks: 100, phase: 0.2, daylight: 1, mobs: 2 },
   });
+  let inventoryTapResult = JSON.stringify(inventory);
   const native = {
     render() { return true; },
     renderWorld(...args) { calls.push(['frame', ...args]); return true; },
@@ -109,19 +110,20 @@ function make(options = {}) {
     mineWorld() { calls.push(['mine']); return true; },
     placeWorld() { calls.push(['place']); return true; },
     attackWorld() { calls.push(['attack']); return JSON.stringify({ hit: false, damaged: false, killed: false, killCount: 0 }); },
-    inventoryInfo() { return JSON.stringify(inventory); },
-    inventoryOpen() { return true; },
+    inventoryInfo() { return inventoryTapResult; },
+    inventoryOpen(open) { calls.push(['inventoryOpen', open]); return true; },
     selectInventory(slot) { inventory.selected = slot; return JSON.stringify(inventory); },
-    inventoryTransfer() { return JSON.stringify(inventory); },
+    inventoryTransfer() { return inventoryTapResult; },
     setCreativeItem(...args) { calls.push(['creative', ...args]); return JSON.stringify(inventory); },
     setRenderRadius() { return true; },
     setChunkRanges() { return true; },
     saveWorld() { calls.push(['save']); return true; },
-    beginTouch() { return true; },
-    pollTouch() { return JSON.stringify({ available: true, touches }); },
+    beginTouch() { return options.nativeTouch !== false; },
+    pollTouch() { return JSON.stringify({ available: options.nativeTouch !== false, touches }); },
     stopTouch() { return true; },
     beginCreateWorld(...args) { calls.push(['beginCreate', ...args]); return true; },
-    beginOpenWorld() { return true; },
+    beginOpenWorld(path, radius) { calls.push(['beginOpen', path, radius]); return true; },
+    listWorlds() { return JSON.stringify({ root: '/userdisk/worlds', worlds: [] }); },
     worldJobStatus() {
       return JSON.stringify({ state: 'running', stage: 'generate', progress: 10, loadedChunks: 1, totalChunks: 9 });
     },
@@ -162,9 +164,18 @@ function make(options = {}) {
   const keyboard = load(path.join(utilsDir, 'keyboard.ts'));
   const def = load(path.join(pageDir, 'index.ts')).default;
   const page = def.data();
+  page.nativeTouchStarted = false;
+  page.nativeTouchAvailable = false;
+  // Vue makes each data property independently reactive. Model the specific
+  // arrays the movement path mutates in-place so this plain-object harness
+  // preserves the same observable contact state across events.
+  page.movement = { forward: false, backward: false, left: false, right: false, jump: false };
+  page.pendingStep = { forward: false, backward: false, left: false, right: false, jump: false };
+  page.movementTouches = { forward: [], backward: [], left: [], right: [], jump: [] };
   for (const [key, fn] of Object.entries(def.methods)) page[key] = fn.bind(page);
   for (const [key, fn] of Object.entries(def.computed)) Object.defineProperty(page, key, { get: fn.bind(page) });
-  page.$refs = { sf: { getSurface: () => 1 } };
+  const testCanvas = { getContext: () => ({ fillRect() {}, set fillStyle(_v) {} }) };
+  page.$refs = { sf: { getSurface: () => 1 }, gameCanvas: testCanvas };
   page.pageMounted = true;
   page.pageVisible = true;
   function runTimer(id) {
@@ -176,6 +187,13 @@ function make(options = {}) {
   }
   return {
     page, native, calls, timers, keyboard, host: moduleHost, inventory,
+    setInventoryTapResult(value) { inventoryTapResult = JSON.stringify(value); },
+    runNextTimer() {
+      const timer = [...timers.entries()].sort((a, b) => a[1].due - b[1].due)[0];
+      assert.ok(timer, 'A scheduled timer exists');
+      runTimer(timer[0]);
+      return timer[1].delay;
+    },
     mount() { def.mounted.call(page); },
     destroy() { def.beforeDestroy.call(page); },
     enter() {
@@ -352,6 +370,30 @@ test('the keyboard source never calls closeTextEdit from the callback body', () 
 
 // --- Rule 4: cleanup on destroy --------------------------------------------
 
+test('built-in seed keypad deletes, clears, confirms valid uint32 and rejects overflow', () => {
+  const h = make({ noModule: true });
+  h.mount();
+  const p = h.page;
+  p.createPanelOpen = true;
+  p.seedInput = '';
+  p.openSeedKeyboard();
+  assert.equal(p.seedInputMode, 'builtin', 'Missing firmware IME falls back to the local digit pad');
+  for (const k of '4294967295') p.seedKey(k);
+  assert.equal(p.seedDraft, '4294967295');
+  p.commitSeedDraft();
+  assert.equal(p.seedInput, '4294967295');
+  assert.equal(p.seedInputMode, 'closed');
+  p.openSeedKeyboard();
+  p.seedKey('DEL');
+  assert.equal(p.seedDraft, '429496729');
+  p.seedKey('清空');
+  assert.equal(p.seedDraft, '');
+  p.seedDraft = '4294967296';
+  p.commitSeedDraft();
+  assert.equal(p.seedInput, '4294967295', 'Out-of-range seed is not committed');
+  assert.equal(p.seedInputMode, 'builtin', 'Out-of-range seed keeps the editor open');
+});
+
 test('destroy closes an unconfirmed session and removes the listeners', () => {
   const h = make();
   h.mount();
@@ -525,6 +567,32 @@ test('newlines are stripped from the confirmed text of a single-line field', () 
   assert.equal(h.keyboard.cleanEditedText(42), '');
 });
 
+test('the in-app numeric seed keypad edits and validates without a firmware IME', () => {
+  const h = make({ noModule: true });
+  h.mount();
+  const p = h.page;
+  p.createPanelOpen = true;
+  p.seedInput = '';
+  p.openSeedKeyboard();
+  assert.equal(p.seedInputMode, 'builtin');
+  for (const d of '4294967295') p.seedKey(d);
+  assert.equal(p.seedDraft, '4294967295');
+  p.commitSeedDraft();
+  assert.equal(p.seedInput, '4294967295');
+  p.openSeedKeyboard();
+  p.seedKey('清空');
+  p.seedKeyStart('7'); p.seedKeyEnd('7'); p.seedKeyClick('7');
+  assert.equal(p.seedDraft, '7', 'touchend plus synthesized click only enters one digit');
+  p.seedKeyStart('8'); p.seedKeyClick('8'); p.seedKeyEnd('8');
+  assert.equal(p.seedDraft, '78', 'touchstart click shim and touchend still insert one digit');
+  p.seedKey('DEL');
+  assert.equal(p.seedDraft, '7');
+  p.seedDraft = '4294967296';
+  p.commitSeedDraft();
+  assert.equal(p.seedInput, '4294967295');
+  assert.equal(p.seedInputMode, 'builtin');
+});
+
 test('a confirmed seed keeps the existing range validation', () => {
   const h = make();
   h.mount();
@@ -544,16 +612,77 @@ test('a confirmed seed keeps the existing range validation', () => {
   assert.ok(h.calls.some(call => call[0] === 'beginCreate' && call[1] === 777));
 });
 
+test('opening backpack calls the native overlay API and shows its UI state', () => {
+  const h = make({ nativeTouch: false });
+  h.mount(); h.enter();
+  const p = h.page;
+  p.nativeTouchStarted = false; p.nativeTouchAvailable = false;
+  p.openInventory();
+  assert.equal(p.inventoryPanelOpen, true);
+  assert.ok(h.calls.some(call => call[0] === 'inventoryOpen' && call[1] === true));
+  assert.equal(p.inventoryState.emptyHand, false);
+  p.closeInventory();
+  assert.equal(p.inventoryPanelOpen, false);
+  assert.ok(h.calls.some(call => call[0] === 'inventoryOpen' && call[1] === false));
+});
+
+test('a system editor that never appears falls back to the in-app numeric pad', () => {
+  const h = make();
+  h.mount();
+  h.page.createPanelOpen = true;
+  h.page.seedInput = '';
+  h.page.openSeedKeyboard();
+  assert.equal(h.page.seedInputMode, 'system');
+  assert.equal(h.page.textEditing, true);
+  h.advance(900);
+  const fallback = [...h.timers.entries()].find(([, timer]) => timer.delay === 800);
+  assert.ok(fallback, 'The safe system-to-local fallback is scheduled');
+  h.timers.delete(fallback[0]);
+  fallback[1].fn();
+  assert.equal(h.page.seedInputMode, 'builtin');
+  assert.equal(h.page.textEditing, false);
+  for (const d of '12345') h.page.seedKey(d);
+  h.page.commitSeedDraft();
+  assert.equal(h.page.seedInput, '12345');
+  assert.equal(h.page.seedInputMode, 'closed');
+});
+
+test('saved worlds are enumerated at startup and can be reopened after exit', () => {
+  const h = make();
+  const saved = '/userdisk/miniapp/data/mini_app/pkg/6d696e6563726166/data/worlds/world-1';
+  h.native.listWorlds = () => JSON.stringify({
+    root: '/userdisk/miniapp/data/mini_app/pkg/696e6563726166/data/worlds',
+    worlds: [{ name: 'world-1', path: saved, seed: 42, size: [5120, 256, 5120], modified: 1000, format: 'mcworld-original-terrain' }],
+  });
+  h.mount();
+  assert.equal(h.page.savedWorlds.length, 1, 'Saved worlds load without entering a world');
+  assert.equal(h.page.savedWorlds[0].path, saved);
+  assert.equal(h.page.visibleSavedWorlds[0].detail, '种子 42 · 5120×5120');
+  assert.equal(h.page.lastWorldPath, saved, 'The most recent save is the default open target');
+  h.page.openSavedWorld(saved);
+  assert.ok(h.calls.some(call => call[0] === 'beginOpen' && call[1] === saved),
+    'Opening a listed world calls the native open-world job');
+});
+
 // --- Input must not reach the world while the keyboard is open --------------
 
 test('an open keyboard never moves the player or rotates the camera', () => {
-  const h = make();
+  const h = make({ nativeTouch: false });
+  h.native.beginTouch = () => false;
   h.mount();
   h.enter();
   const p = h.page;
+  // This regression exercises the UI fallback path (the device's latest live
+  // run reports touchBackend='回退'); native-touch is covered separately.
+  h.native.pollTouch = () => JSON.stringify({ available: false, touches: [] });
+  p.nativeTouchStarted = false;
+  p.nativeTouchAvailable = false;
   // A finger is already holding forward and the left button before the chat
   // keyboard opens; neither may survive into the edit.
-  h.setTouches([{ id: 1, x: 100, y: 190 }, { id: 2, x: 640, y: 235 }]);
+  p.stopNativeTouch();
+  p.nativeTouchStarted = false;
+  p.movementStart('forward', { changedTouches: [{ identifier: 1, screenX: 100, screenY: 190 }] });
+  p.primaryStart({ changedTouches: [{ identifier: 2, screenX: 560, screenY: 230 }] });
   for (let i = 0; i < 4; i += 1) h.frame();
   assert.equal(p.movement.forward, true);
   assert.equal(p.primaryHeld, true);
@@ -567,7 +696,9 @@ test('an open keyboard never moves the player or rotates the camera', () => {
   const places = h.calls.filter(call => call[0] === 'place').length;
   // The same fingers keep moving across the surface during the edit.
   for (let i = 0; i < 20; i += 1) {
-    h.setTouches([{ id: 1, x: 100 + i * 5, y: 190 }, { id: 2, x: 640, y: 235 }, { id: 3, x: 400 + i * 9, y: 150 }]);
+    p.movementStart('forward', { changedTouches: [{ identifier: 1, screenX: 100 + i * 5, screenY: 190 }] });
+    p.onLookStart({ changedTouches: [{ identifier: 3, screenX: 400 + i * 9, screenY: 150 }] });
+    p.onLookMove({ changedTouches: [{ identifier: 3, screenX: 400 + i * 9, screenY: 150 }] });
     h.frame();
   }
   assert.equal(p.yaw, yaw, 'No look rotation during a text edit');
@@ -656,7 +787,7 @@ test('the chat button sits in the ignore strip and the log takes no touches', ()
   h.enter();
   const p = h.page;
   // The button's own area must never become a look drag.
-  for (const [x, y] of [[740, 6], [820, 46], [780, 26]]) {
+  for (const [x, y] of [[708, 10], [788, 40], [748, 25]]) {
     h.setTouches([{ id: 1, x, y }]);
     h.frame();
     assert.equal(p.worldContacts['native:1'].role, 'ignore', 'chat button ignore at ' + x + ',' + y);
@@ -722,7 +853,7 @@ test('Falcon template and Less compile, and the chat layout clears every control
   assert.ok(source.includes('.chat-line'), '.chat-line declared');
   assert.ok(templateSource.includes('openChatKeyboard'), 'The chat button wires openChatKeyboard');
   assert.ok(templateSource.includes('openSeedKeyboard'), 'The seed field wires openSeedKeyboard');
-  assert.ok(templateSource.includes('onSeedInput'), 'The native input fallback is retained');
+  assert.ok(templateSource.includes('seed-display'), 'Seed field remains a visible input target');
 });
 
 console.log('RESULT ' + passed + ' UI keyboard checks passed');

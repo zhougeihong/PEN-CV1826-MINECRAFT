@@ -15,6 +15,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <functional>
 #include <iomanip>
 #include <limits>
 #include <locale>
@@ -1587,6 +1588,96 @@ std::string World::statusJson() const {
                        << quote(generatorName(*original_))
                        << ",\"limitations\":" << quote(generatorLimitations(*original_));
     out << '}';
+    return out.str();
+}
+
+const char* saveRootPath() {
+    // /userdisk is the persistent partition; package slot directories are
+    // replaced on install, so keep worlds in the app's dedicated data folder.
+    return "/userdisk/miniapp/data/mini_app/pkg/6d696e6563726166/data/worlds";
+}
+
+std::string listSavedWorldsJson(const std::string& root) {
+    struct Entry {
+        std::string name, path, format;
+        uint32_t seed = 0;
+        std::array<int, 3> size {{0, 0, 0}};
+        long long modified = 0;
+    };
+    std::vector<Entry> worlds;
+    int rootFd = ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (rootFd >= 0) {
+        DIR* listing = ::fdopendir(rootFd);
+        if (!listing) {
+            ::close(rootFd);
+        } else {
+            for (;;) {
+                errno = 0;
+                struct dirent* item = ::readdir(listing);
+                if (!item) break;
+                const std::string name(item->d_name);
+                if (name == "." || name == ".." || name.size() > 128 ||
+                    name.compare(0, 6, "world-") != 0) continue;
+                int fd = ::openat(::dirfd(listing), name.c_str(),
+                                  O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+                if (fd < 0) continue;
+                struct stat info {};
+                const bool haveInfo = mcdirstat::statHandle(fd, info);
+                std::string text;
+                int levelFd = ::openat(fd, "level.json", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+                if (levelFd >= 0) {
+                    char buffer[4096];
+                    for (;;) {
+                        const ssize_t got = ::read(levelFd, buffer, sizeof(buffer));
+                        if (got <= 0) break;
+                        if (text.size() + size_t(got) > MaxMetadata) { text.clear(); break; }
+                        text.append(buffer, size_t(got));
+                    }
+                    ::close(levelFd);
+                }
+                ::close(fd);
+                if (text.empty()) continue;
+                try {
+                    const Json level = JsonParser(text).parse();
+                    if (level.kind != Json::Object) continue;
+                    const auto& dimensions = field(level, "size", Json::Array).array;
+                    if (dimensions.size() != 3) continue;
+                    Entry entry;
+                    entry.name = name;
+                    entry.path = root + "/" + name;
+                    entry.seed = integer(level, "seed");
+                    entry.size = {{int(integer(dimensions[0])), int(integer(dimensions[1])),
+                                   int(integer(dimensions[2]))}};
+                    const auto format = level.object.find("format");
+                    if (format != level.object.end() && format->second.kind == Json::String)
+                        entry.format = format->second.text;
+                    entry.modified = haveInfo ? (long long)info.st_mtime : 0;
+                    worlds.push_back(std::move(entry));
+                } catch (const std::exception&) {
+                    // An interrupted or unrelated directory is not a complete
+                    // save; omit it instead of failing the whole list.
+                }
+            }
+            ::closedir(listing);
+        }
+    }
+    std::sort(worlds.begin(), worlds.end(), [](const Entry& a, const Entry& b) {
+        if (a.modified != b.modified) return a.modified > b.modified;
+        return a.name > b.name;
+    });
+    if (worlds.size() > 50) worlds.resize(50);
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << "{\"root\":" << quote(root) << ",\"worlds\":[";
+    for (size_t i = 0; i < worlds.size(); ++i) {
+        if (i) out << ',';
+        const auto& w = worlds[i];
+        out << "{\"name\":" << quote(w.name) << ",\"path\":" << quote(w.path)
+            << ",\"seed\":" << w.seed << ",\"size\":[" << w.size[0] << ','
+            << w.size[1] << ',' << w.size[2] << "],\"modified\":" << w.modified
+            << ",\"format\":" << quote(w.format) << '}';
+    }
+    out << "]}";
     return out.str();
 }
 } // namespace mcworld

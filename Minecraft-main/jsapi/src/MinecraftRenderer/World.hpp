@@ -14,6 +14,12 @@ namespace mcscene { class Scene; }
 // New worlds use extracted original biome/density/surface
 // generation; custom-v1 saves retain their original terrain, dimensions and I/O.
 namespace mcworld {
+
+// Device-persistent root for user worlds (not the volatile /tmp directory).
+const char* saveRootPath();
+// Enumerate complete world directories under root and return a JSON object
+// {"root":"...","worlds":[...]} for the create/open UI.
+std::string listSavedWorldsJson(const std::string& root);
 // Legacy dimensions ONLY. Use World's runtime accessors for new code.
 constexpr int Width = 64;
 constexpr int Height = 48;

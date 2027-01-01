@@ -3,6 +3,7 @@ export declare class MinecraftRenderer {
     static postFrame(surfacePtr: number, buffer: any, width: number, height: number): boolean;
     static beginCreateWorld(seed: number, worldSize: number, radius: number): boolean;
     static beginOpenWorld(path: string, radius: number): boolean;
+    static listWorlds(): string;
     static worldJobStatus(): string;
     static finishWorldJob(): string;
     static cancelWorldJob(): boolean;

@@ -629,6 +629,22 @@
     border-radius: 4px;
 }
 
+.seed-display { background-color: #e7eee7; border-radius: 4px; padding-left: 8px; justify-content: center; }
+.seed-value { font-size: 13px; color: #17291e; }
+.seed-editor-overlay { position: absolute; left: 12px; right: 12px; top: 12px; bottom: 12px; background-color: rgba(0,0,0,.88); z-index: 80; align-items: center; justify-content: center; }
+.seed-editor { width: 360px; height: 110px; background-color: #203a30; border-radius: 8px; padding: 12px; }
+.seed-editor-builtin { width: 320px; height: 232px; }
+.seed-draft { flex: 0; height: 28px; margin-bottom: 6px; }
+.seed-keypad { height: 132px; flex-direction: row; flex-wrap: wrap; }
+.seed-key { width: 92px; height: 40px; margin: 4px; align-items: center; justify-content: center; background-color: #315645; border-radius: 5px; }
+.seed-confirm { background-color: #287745; }
+.seed-cancel { background-color: #714034; margin-left: 8px; }
+.seed-editor-title { height: 28px; font-size: 18px; color: #fff; }
+.seed-editor-hint { flex: 1; font-size: 12px; color: #d7e4db; }
+.seed-editor-actions { flex-direction: row; justify-content: flex-end; }
+.seed-editor-button { width: 90px; height: 32px; align-items: center; justify-content: center; background-color: #386d45; border-radius: 4px; }
+.seed-kb-error { position: absolute; left: 12px; right: 12px; top: 178px; height: 18px; font-size: 10px; color: #ffb3a3; }
+
 .create-error {
     position: absolute;
     top: 182px;
@@ -666,6 +682,37 @@
     justify-content: center;
     background-color: #355c72;
     border-radius: 5px;
+}
+
+.saved-worlds-row {
+    flex: 1;
+    height: 40px;
+    margin-left: 8px;
+    flex-direction: row;
+    overflow: hidden;
+}
+
+.saved-world-chip {
+    width: 178px;
+    height: 40px;
+    margin-right: 6px;
+    align-items: center;
+    justify-content: center;
+    background-color: #2b4a58;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #789b7d;
+    border-radius: 5px;
+}
+
+.saved-world-chip-title {
+    font-size: 12px;
+    color: #ffffff;
+}
+
+.saved-world-chip-detail {
+    font-size: 10px;
+    color: #c7ddc9;
 }
 
 .settings-button {

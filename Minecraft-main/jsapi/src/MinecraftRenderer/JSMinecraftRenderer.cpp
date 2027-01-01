@@ -159,7 +159,7 @@ void JSMinecraftRenderer::beginCreateWorld(JQFunctionInfo& info)
         if (radius < 1 || radius > 12) throw std::runtime_error("Render radius must be between 1 and 12");
         if (world_.loaded()) saveAll();
         touch_.stop();
-        worldJob_ = std::make_unique<mcworld::WorldJob>();
+        worldJob_ = std::make_unique<mcworld::WorldJob>(mcworld::saveRootPath());
         jobCancelled_ = false;
         const bool started = worldJob_->startCreate(seed, size, radius);
         info.GetReturnValue().Set(JS_NewBool(info.GetContext(), started));
@@ -182,9 +182,17 @@ void JSMinecraftRenderer::beginOpenWorld(JQFunctionInfo& info)
         if (radius < 1 || radius > 12) throw std::runtime_error("Render radius must be between 1 and 12");
         if (world_.loaded()) saveAll();
         touch_.stop();
-        worldJob_ = std::make_unique<mcworld::WorldJob>();
+        worldJob_ = std::make_unique<mcworld::WorldJob>(mcworld::saveRootPath());
         jobCancelled_ = false;
         info.GetReturnValue().Set(JS_NewBool(info.GetContext(), worldJob_->startOpen(path, radius)));
+    } catch (const std::exception& e) { info.GetReturnValue().ThrowInternalError(e.what()); }
+}
+
+void JSMinecraftRenderer::listWorlds(JQFunctionInfo& info)
+{
+    try {
+        const std::string result = mcworld::listSavedWorldsJson(mcworld::saveRootPath());
+        info.GetReturnValue().Set(JS_NewString(info.GetContext(), result.c_str()));
     } catch (const std::exception& e) { info.GetReturnValue().ThrowInternalError(e.what()); }
 }
 
@@ -296,7 +304,7 @@ void JSMinecraftRenderer::createWorld(JQFunctionInfo& info)
             throw std::runtime_error("Unsupported original world size");
         if (world_.loaded()) saveAll();
         mcworld::World nextWorld;
-        nextWorld.create(seed, "/tmp/mc", true, worldSize);
+        nextWorld.create(seed, mcworld::saveRootPath(), true, worldSize);
         mcscene::Scene nextScene;
         nextScene.open(nextWorld);
         mcinventory::Inventory nextInventory;
@@ -324,7 +332,7 @@ void JSMinecraftRenderer::openWorld(JQFunctionInfo& info)
         JS_FreeCString(info.GetContext(), value);
         if (world_.loaded()) saveAll();
         mcworld::World nextWorld;
-        nextWorld.open(path);
+        nextWorld.open(path, mcworld::saveRootPath());
         mcscene::Scene nextScene;
         nextScene.open(nextWorld);
         mcinventory::Inventory nextInventory;
@@ -942,6 +950,7 @@ JSValue createMinecraftRenderer(JQModuleEnv* env)
     tpl->SetProtoMethod("postFrame", &JSMinecraftRenderer::postFrame);
     tpl->SetProtoMethod("beginCreateWorld", &JSMinecraftRenderer::beginCreateWorld);
     tpl->SetProtoMethod("beginOpenWorld", &JSMinecraftRenderer::beginOpenWorld);
+    tpl->SetProtoMethod("listWorlds", &JSMinecraftRenderer::listWorlds);
     tpl->SetProtoMethod("worldJobStatus", &JSMinecraftRenderer::worldJobStatus);
     tpl->SetProtoMethod("finishWorldJob", &JSMinecraftRenderer::finishWorldJob);
     tpl->SetProtoMethod("cancelWorldJob", &JSMinecraftRenderer::cancelWorldJob);

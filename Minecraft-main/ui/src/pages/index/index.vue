@@ -45,7 +45,7 @@
         <text class="button-text">创建新世界</text>
       </div>
       <div v-if="lastWorldPath" class="toolbar-button continue-button" @click="continueWorld">
-        <text class="button-text">继续本次世界</text>
+        <text class="button-text">打开最近存档</text>
       </div>
     </div>
 
@@ -198,12 +198,12 @@
 
     <div v-if="createPanelOpen && !worldMode" class="create-panel" @touchstart="onControlTouch" @touchmove="onControlTouch">
       <div class="create-header">
-        <text class="picker-title">创建临时世界</text>
+        <text class="picker-title">创建存档世界</text>
         <div class="picker-close" @touchend="closeCreatePanel" @click="closeCreatePanel">
           <text class="button-text">关闭</text>
         </div>
       </div>
-      <text class="create-hint">临时测试存档写入 /tmp/mc/* · 设备重启后丢失 · 不会替换原版存档</text>
+      <text class="create-hint">存档保存在设备持久目录 · 退出/重启后仍可打开 · 不会替换原版存档</text>
       <text class="generator-hint">多群系 · 建筑依原规则 · 昼夜 20 分钟 · 轻量 AI · 原洞穴/峡谷/矿物</text>
       <text class="scene-hint">只加载玩家附近 · 进入新区块才排队 · 跨界可能短暂停顿</text>
       <div class="create-radius-row">
@@ -227,18 +227,43 @@
            event stays wired for hosts that have a real keyboard instead. -->
       <div class="seed-row">
         <text class="seed-label">种子（可选）</text>
-        <div class="seed-input-hit" @click="openSeedKeyboard">
-          <input class="seed-input" type="text" :value="seedInput" @input="onSeedInput"
-            @click="openSeedKeyboard" placeholder="留空使用当前时间，无需输入即可创建" />
+        <div class="seed-input-hit seed-display" @click="openSeedKeyboard">
+          <text class="seed-value">{{ seedInput || '留空使用随机种子' }}</text>
+        </div>
+      </div>
+      <div v-if="seedInputMode === 'system'" class="seed-editor-overlay">
+        <div class="seed-editor">
+          <text class="seed-editor-title">输入数字种子</text>
+          <text class="seed-editor-hint">正在请求系统输入法。若设备不支持可返回，使用内置数字键盘。</text>
+          <div class="seed-editor-actions">
+        <div class="seed-editor-button" @click="closeSeedInput"><text class="button-text">返回</text></div>
+          </div>
+        </div>
+      </div>
+      <div v-if="seedInputMode === 'builtin'" class="seed-editor-overlay">
+        <div class="seed-editor seed-editor-builtin">
+          <text class="seed-editor-title">数字种子</text>
+          <div class="seed-display seed-draft"><text class="seed-value">{{ seedDraft || '留空使用随机种子' }}</text></div>
+          <div class="seed-keypad">
+            <div v-for="key in ['1','2','3','4','5','6','7','8','9','清空','0','DEL']" :key="key" class="seed-key" @click="seedKey(key)"><text class="button-text">{{ key }}</text></div>
+          </div>
+          <div class="seed-editor-actions">
+            <div class="seed-editor-button seed-confirm" @click="commitSeedDraft"><text class="button-text">确认</text></div>
+            <div class="seed-editor-button seed-cancel" @click="closeSeedInput"><text class="button-text">取消</text></div>
+          </div>
         </div>
       </div>
       <text class="create-error">{{ actionMessage }}</text>
       <div class="create-actions">
         <div class="panel-create-button" @touchend="createNewWorld" @click="createNewWorld" @touchstart="logCreateTouchStart">
-          <text class="button-text">{{ worldBusy ? '创建中…' : '创建新世界' }}</text>
+          <text class="button-text">{{ worldBusy ? '创建中…' : '创建存档世界' }}</text>
         </div>
-        <div v-if="lastWorldPath" class="panel-continue-button" @click="continueWorld">
-          <text class="button-text">继续本次世界</text>
+        <div v-if="visibleSavedWorlds.length" class="saved-worlds-row">
+          <div v-for="world in visibleSavedWorlds" :key="world.path" class="saved-world-chip"
+            @click="openSavedWorld(world.path)">
+            <text class="saved-world-chip-title">{{ world.title }}</text>
+            <text class="saved-world-chip-detail">{{ world.detail }}</text>
+          </div>
         </div>
       </div>
     </div>
@@ -326,7 +351,7 @@
         <text v-for="entry in chatPageLines" :key="entry.id" class="chat-history-line"
           :class="{ 'chat-history-reply': entry.kind === 'reply', 'chat-history-notice': entry.kind === 'notice' }">{{ entry.text }}</text>
       </div>
-      <div class="chat-input" @click="openChatKeyboard">
+      <div class="chat-input" @touchend="openChatKeyboard" @click="openChatKeyboard">
         <text class="chat-input-text">{{ textEditing ? '正在输入…' : '点此输入聊天或 / 指令' }}</text>
       </div>
       <div v-for="(command, index) in quickCommands" :key="command" class="chat-quick"

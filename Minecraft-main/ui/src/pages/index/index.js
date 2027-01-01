@@ -6,7 +6,7 @@ import { MinecraftRenderer } from 'Minecraft';
 import { terrainBlocks } from './terrain-blocks';
 import { creativeItems } from './creative-items';
 import { containerLayout, planTap, CONTAINER_SLOT_COUNT } from './container-panel';
-import { TextEditSession, isKeyboardAvailable } from '../../utils/keyboard';
+import { TextEditSession, isKeyboardAvailable, cleanEditedText } from '../../utils/keyboard';
 const worldRenderer = MinecraftRenderer;
 const FRAME_INTERVAL_MS = 1000 / 12;
 const FPS_WINDOW_MS = 500;
@@ -533,6 +533,13 @@ const index = defineComponent({
             renderRadiusOptions: RENDER_RADIUS_OPTIONS,
             selectedRenderRadius: 1,
             settingsPanelOpen: false,
+            seedInputMode: 'closed',
+            seedDraft: '',
+            seedInputRequested: false,
+            seedKeyPending: '',
+            seedKeyTouchAt: 0,
+            seedKeyHandledAt: 0,
+            seedKeyHandledValue: '',
             settingsRenderRadius: 1,
             settingsPreloadRadius: 1,
             settingsError: '',
@@ -595,6 +602,7 @@ const index = defineComponent({
             worldDirty: false,
             worldBusy: false,
             lastWorldPath: '',
+            savedWorlds: [],
             worldPath: '',
             worldSeed: 0,
             playerX: 0,
@@ -684,6 +692,13 @@ const index = defineComponent({
         chatPageLines() {
             const end = this.chatHistory.length - this.chatPageOffset;
             return this.chatHistory.slice(Math.max(0, end - CHAT_PAGE_LINES), Math.max(0, end));
+        },
+        visibleSavedWorlds() {
+            return this.savedWorlds.slice(0, 3).map((world, index) => ({
+                path: world.path,
+                title: `存档 ${index + 1}`,
+                detail: `种子 ${world.seed} · ${world.size[0]}×${world.size[2]}`,
+            }));
         },
         // Native draws hearts/hunger/armor/air; the UI only owns the death screen.
         playerDead() {
@@ -834,6 +849,7 @@ const index = defineComponent({
     mounted() {
         this.pageMounted = true;
         this.setupTextEdit();
+        this.refreshSavedWorlds();
         this.resumeWorldJobCancellation();
         this.startRenderLoop();
     },
@@ -1056,6 +1072,7 @@ const index = defineComponent({
                 this.actionMessage = '当前世界状态不可创建';
                 return;
             }
+            this.refreshSavedWorlds();
             this.stopLook();
             this.pickerOpen = false;
             this.seedInput = String(Date.now() >>> 0);
@@ -1069,6 +1086,7 @@ const index = defineComponent({
             this.resetMovement();
             this.lastWorldInfoAt = 0;
             this.lastInventoryAt = 0;
+            this.refreshSavedWorlds();
             this.resumeWorldJobCancellation();
             this.startRenderLoop();
         },
@@ -1153,7 +1171,8 @@ const index = defineComponent({
                     this.tickSecondary(started);
                 }
             }
-            // The setup panel is opaque and there is no world simulation behind it.
+            // Only skip the startup setup screen. In-world overlays still call renderWorld
+            // because that advances simulation, autosave and streaming every tick.
             if (!this.chunkLoading && (this.worldMode || !this.createPanelOpen) && this.nativeRender(dt))
                 this.fpsFrames += 1;
             // Queue changes from this tick are observed at the start of the next one.
@@ -1756,6 +1775,7 @@ const index = defineComponent({
             const seedOk = this.seedEdit.attach();
             const chatOk = this.chatEdit.attach();
             this.keyboardAvailable = isKeyboardAvailable() && seedOk && chatOk;
+            console.error('[mc] keyboard init available=' + this.keyboardAvailable + ' seedListener=' + seedOk + ' chatListener=' + chatOk);
         },
         // Rule 4: close whatever is still open before the component goes away.
         releaseTextEdit() {
@@ -1790,12 +1810,75 @@ const index = defineComponent({
             if (this.worldMode)
                 this.quiesceWorldInput();
         },
+        closeSeedInput() {
+            this.seedInputRequested = false;
+            if (this.seedInputMode === 'system') {
+                this.seedInputMode = 'builtin';
+                if (this.seedEdit)
+                    this.seedEdit.close();
+                this.endTextEditing();
+                return;
+            }
+            this.seedInputMode = 'closed';
+            this.endTextEditing();
+        },
+        seedKeyStart(key) {
+            this.seedKeyPending = key;
+            this.seedKeyHandledValue = '';
+            this.seedKeyTouchAt = Date.now();
+        },
+        seedKeyEnd(key) {
+            const owned = this.seedKeyPending === key;
+            this.seedKeyPending = '';
+            if (!owned)
+                return;
+            this.seedKey(key);
+            this.seedKeyHandledValue = key;
+            this.seedKeyHandledAt = Date.now();
+        },
+        seedKeyClick(key) {
+            // If touchstart ran, touchend owns the commit. Ignore its synthesized click.
+            if (this.seedKeyPending === key || this.seedKeyHandledValue === key)
+                return;
+            this.seedKey(key);
+        },
+        seedKey(key) {
+            if (this.seedInputMode !== 'builtin')
+                return;
+            if (key === 'DEL')
+                this.seedDraft = this.seedDraft.slice(0, -1);
+            else if (key === '清空')
+                this.seedDraft = '';
+            else if (/^\d$/.test(key) && this.seedDraft.length < 10)
+                this.seedDraft += key;
+        },
+        commitSeedDraft() {
+            if (this.seedDraft && (!/^\d{1,10}$/.test(this.seedDraft) || Number(this.seedDraft) > 4294967295)) {
+                this.actionMessage = '种子须为 0 至 4294967295 的整数';
+                return;
+            }
+            this.seedInput = this.seedDraft;
+            this.seedDraft = '';
+            this.seedInputMode = 'closed';
+            this.actionMessage = '';
+        },
+        finishSeedInputRequest() {
+            this.seedInputRequested = false;
+        },
         openSeedKeyboard() {
+            console.error('[mc] seed tap keyboardAvailable=' + this.keyboardAvailable + ' createPanel=' + this.createPanelOpen);
+            this.actionMessage = '种子输入: ' + (this.keyboardAvailable ? '请求系统键盘' : '打开内置数字键盘');
             if (this.worldMode || this.worldBusy || !this.createPanelOpen)
                 return;
             const session = this.seedEdit;
-            if (!session)
+            this.seedDraft = this.seedInput;
+            this.seedInputRequested = true;
+            this.seedInputMode = 'system';
+            if (!session || !this.keyboardAvailable) {
+                this.seedInputMode = 'builtin';
+                console.error('[mc] seed fallback keyboard session/module unavailable');
                 return;
+            }
             this.beginTextEditing();
             const started = session.start({
                 text: this.seedInput,
@@ -1814,14 +1897,30 @@ const index = defineComponent({
                 capsLockSwitchOn: false,
                 enterButtonText: '确认',
             });
-            // No keyboard means the existing native input event is still the way in.
-            if (!started)
+            // If the firmware hands out a session UUID but does not display its IME,
+            // switch to a local keypad after a short grace period; do not leave the
+            // seed tap looking dead. Any late system confirmation still closes safely.
+            if (!started) {
                 this.endTextEditing();
+                this.seedInputMode = 'builtin';
+            }
+            else {
+                const requested = this.seedInputRequested;
+                setTimeout(() => {
+                    if (requested && this.seedInputRequested && this.seedInputMode === 'system') {
+                        this.seedInputMode = 'builtin';
+                        this.endTextEditing();
+                    }
+                }, 800);
+            }
+            console.error('[mc] seed system start result=' + started);
         },
         // The documented editFinishedClicked for the seed field. Validation is the
         // same as the typed path: createNewWorld still rejects an out-of-range seed.
         applySeedText(text) {
-            this.seedInput = text.trim();
+            this.seedInput = cleanEditedText(text).trim();
+            this.seedInputRequested = false;
+            this.seedInputMode = 'closed';
             this.endTextEditing();
         },
         openChatKeyboard() {
@@ -2187,6 +2286,47 @@ const index = defineComponent({
             }
             this.beginWorldJob(false);
         },
+        refreshSavedWorlds() {
+            try {
+                if (typeof worldRenderer.listWorlds !== 'function') {
+                    this.savedWorlds = [];
+                    return;
+                }
+                const response = JSON.parse(worldRenderer.listWorlds());
+                const raw = response && Array.isArray(response.worlds) ? response.worlds : [];
+                const worlds = [];
+                for (const item of raw) {
+                    if (!item || typeof item.path !== 'string' || item.path.indexOf('/') !== 0)
+                        continue;
+                    const size = Array.isArray(item.size) ? item.size : [0, 0, 0];
+                    worlds.push({
+                        name: String(item.name || ''), path: item.path,
+                        seed: Number(item.seed) >>> 0,
+                        size: [Number(size[0]) || 0, Number(size[1]) || 0, Number(size[2]) || 0],
+                        modified: Number(item.modified) || 0, format: String(item.format || ''),
+                    });
+                }
+                this.savedWorlds = worlds.slice(0, 50);
+                if (!this.worldMode && this.savedWorlds.length &&
+                    !this.savedWorlds.some(world => world.path === this.lastWorldPath)) {
+                    this.lastWorldPath = this.savedWorlds[0].path;
+                }
+                else if (!this.worldMode && !this.savedWorlds.length) {
+                    this.lastWorldPath = '';
+                }
+            }
+            catch (e) {
+                this.savedWorlds = [];
+                this.actionMessage = '读取存档列表失败: ' + errorMessage(e);
+            }
+        },
+        openSavedWorld(path) {
+            if (this.worldMode || this.worldBusy || !path)
+                return;
+            this.lastWorldPath = path;
+            this.createPanelOpen = false;
+            this.beginWorldJob(false);
+        },
         beginWorldJob(created, seed = 0) {
             if (this.worldBusy || !this.pageMounted || !this.pageVisible) {
                 this.actionMessage = '原生任务未启动：busy=' + this.worldBusy + ' mounted=' + this.pageMounted + ' visible=' + this.pageVisible;
@@ -2433,8 +2573,9 @@ const index = defineComponent({
             this.pitch = this.previewPitch;
             this.nativeResult = '';
             this.worldInfoError = '';
-            this.actionMessage = '已保存至 ' + this.lastWorldPath + '（重启后丢失）';
+            this.actionMessage = '已保存到存档：' + this.lastWorldPath.slice(this.lastWorldPath.lastIndexOf('/') + 1);
             this.lastFrameAt = clockNow();
+            this.refreshSavedWorlds();
         },
         beginNativeTouch() {
             if (!this.worldMode || this.worldBusy || !this.pageVisible || !this.pageMounted || this.nativeTouchStarted)
@@ -2798,6 +2939,14 @@ const index = defineComponent({
             this.countFallbackTouches();
         },
         onControlTouch(event) {
+            // Child controls (buttons, overlays) have their own explicit touch handlers.
+            // Mark this ancestor so a move/turn gesture never arms a hidden button.
+            for (const touch of eventTouches(event)) {
+                const id = touchId(touch);
+                if (id && !this.fallbackRoles['touch:' + id])
+                    this.fallbackRoles['touch:' + id] = 'ignore';
+            }
+            this.countFallbackTouches();
             // Read-only native input must not prevent Falcon's save/camera click delivery.
             if (this.worldMode && this.nativeTouchAvailable)
                 return;

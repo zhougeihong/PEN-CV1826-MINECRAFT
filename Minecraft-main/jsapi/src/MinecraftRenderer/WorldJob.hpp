@@ -27,7 +27,7 @@ struct WorldSession {
 class WorldJob {
 public:
     // The flags are host-fixture overrides only; production keeps both true.
-    explicit WorldJob(std::string root = "/tmp/mc", bool structures = true,
+    explicit WorldJob(std::string root = mcworld::saveRootPath(), bool structures = true,
                       bool decoration = true);
     ~WorldJob(); // Requests cancellation and joins; an in-flight chunk can delay it.
 
