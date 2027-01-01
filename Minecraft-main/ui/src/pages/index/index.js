@@ -636,6 +636,8 @@ const index = defineComponent({
             worldBusy: false,
             lastWorldPath: '',
             savedWorlds: [],
+            deleteConfirmPath: '',
+            deleteConfirmLabel: '',
             worldPath: '',
             worldSeed: 0,
             playerX: 0,
@@ -2511,6 +2513,38 @@ const index = defineComponent({
             this.lastWorldPath = path;
             this.createPanelOpen = false;
             this.beginWorldJob(false);
+        },
+        requestDeleteSavedWorld(path) {
+            if (this.worldMode || this.worldBusy || !path)
+                return;
+            const world = this.savedWorlds.find(item => item.path === path);
+            this.deleteConfirmPath = path;
+            this.deleteConfirmLabel = world ? String(world.seed) : '';
+        },
+        cancelDeleteSavedWorld() {
+            this.deleteConfirmPath = '';
+            this.deleteConfirmLabel = '';
+        },
+        confirmDeleteSavedWorld() {
+            const path = this.deleteConfirmPath;
+            if (!path || this.worldMode || this.worldBusy)
+                return;
+            try {
+                if (!worldRenderer.deleteWorld)
+                    throw new Error('native deleteWorld 未接入');
+                if (worldRenderer.deleteWorld(path) !== true)
+                    throw new Error('native 返回失败');
+                this.savedWorlds = this.savedWorlds.filter(world => world.path !== path);
+                if (this.lastWorldPath === path)
+                    this.lastWorldPath = '';
+                this.deleteConfirmPath = '';
+                this.deleteConfirmLabel = '';
+                this.refreshSavedWorlds();
+                this.actionMessage = '已删除存档';
+            }
+            catch (e) {
+                this.actionMessage = '删除存档失败: ' + errorMessage(e);
+            }
         },
         beginWorldJob(created, seed = 0) {
             if (this.worldBusy || !this.pageMounted || !this.pageVisible) {

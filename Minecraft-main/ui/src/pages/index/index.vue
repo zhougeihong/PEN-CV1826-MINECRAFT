@@ -273,10 +273,28 @@
           <text class="button-text">{{ worldBusy ? '创建中…' : '创建存档世界' }}</text>
         </div>
         <div v-if="visibleSavedWorlds.length" class="saved-worlds-row">
-          <div v-for="world in visibleSavedWorlds" :key="world.path" class="saved-world-chip"
-            @click="openSavedWorld(world.path)">
-            <text class="saved-world-chip-title">{{ world.title }}</text>
-            <text class="saved-world-chip-detail">{{ world.detail }}</text>
+          <div v-for="world in visibleSavedWorlds" :key="world.path" class="saved-world-chip">
+            <div class="saved-world-open" @click="openSavedWorld(world.path)">
+              <text class="saved-world-chip-title">{{ world.title }}</text>
+              <text class="saved-world-chip-detail">{{ world.detail }}</text>
+            </div>
+            <div class="saved-world-delete" @click="requestDeleteSavedWorld(world.path)">
+              <text class="saved-world-delete-text">删</text>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div v-if="deleteConfirmPath" class="delete-confirm-overlay">
+        <div class="delete-confirm">
+          <text class="delete-confirm-title">删除存档？</text>
+          <text class="delete-confirm-detail">种子 {{ deleteConfirmLabel }} · 删除后无法恢复</text>
+          <div class="delete-confirm-actions">
+            <div class="delete-confirm-button delete-confirm-cancel" @click="cancelDeleteSavedWorld">
+              <text class="button-text">取消</text>
+            </div>
+            <div class="delete-confirm-button delete-confirm-go" @click="confirmDeleteSavedWorld">
+              <text class="button-text">删除</text>
+            </div>
           </div>
         </div>
       </div>
@@ -362,8 +380,9 @@
         <text class="settings-section-label">内置模组（本地运行，不改变存档格式）</text>
         <div v-for="mod in modRows" :key="mod.id" class="mod-option"
           :style="{ left: mod.left + 'px', top: mod.top + 'px' }"
-          @touchstart="toggleMod(mod.id)" @click="toggleMod(mod.id)">
-          <div class="mod-check" :class="{ 'mod-check-on': mod.enabled }"></div>
+          @click="toggleMod(mod.id)">
+          <div class="mod-check" :class="{ 'mod-check-on': mod.enabled }"
+            @click="toggleMod(mod.id)"></div>
           <text class="mod-name">{{ mod.label }}</text>
           <text class="mod-desc">{{ mod.description }}</text>
         </div>

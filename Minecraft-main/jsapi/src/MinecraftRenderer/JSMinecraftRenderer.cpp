@@ -208,6 +208,22 @@ void JSMinecraftRenderer::listWorlds(JQFunctionInfo& info)
     } catch (const std::exception& e) { info.GetReturnValue().ThrowInternalError(e.what()); }
 }
 
+void JSMinecraftRenderer::deleteWorld(JQFunctionInfo& info)
+{
+    try {
+        requireWorldIdle();
+        if (info.Length() < 1) throw std::runtime_error("World path is required");
+        const char* value = JS_ToCString(info.GetContext(), info[0]);
+        if (!value) { info.GetReturnValue().Set(JS_EXCEPTION); return; }
+        const std::string path(value);
+        JS_FreeCString(info.GetContext(), value);
+        if (world_.loaded() && world_.path() == path)
+            throw std::runtime_error("Cannot delete the open world");
+        const bool deleted = mcworld::deleteSavedWorld(mcworld::saveRootPath(), path);
+        info.GetReturnValue().Set(JS_NewBool(info.GetContext(), deleted));
+    } catch (const std::exception& e) { info.GetReturnValue().ThrowInternalError(e.what()); }
+}
+
 void JSMinecraftRenderer::worldJobStatus(JQFunctionInfo& info)
 {
     try {
@@ -1010,6 +1026,7 @@ JSValue createMinecraftRenderer(JQModuleEnv* env)
     tpl->SetProtoMethod("beginCreateWorld", &JSMinecraftRenderer::beginCreateWorld);
     tpl->SetProtoMethod("beginOpenWorld", &JSMinecraftRenderer::beginOpenWorld);
     tpl->SetProtoMethod("listWorlds", &JSMinecraftRenderer::listWorlds);
+    tpl->SetProtoMethod("deleteWorld", &JSMinecraftRenderer::deleteWorld);
     tpl->SetProtoMethod("worldJobStatus", &JSMinecraftRenderer::worldJobStatus);
     tpl->SetProtoMethod("finishWorldJob", &JSMinecraftRenderer::finishWorldJob);
     tpl->SetProtoMethod("cancelWorldJob", &JSMinecraftRenderer::cancelWorldJob);

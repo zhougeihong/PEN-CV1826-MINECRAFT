@@ -35,6 +35,7 @@ public:
     void beginCreateWorld(JQFunctionInfo& info);
     void beginOpenWorld(JQFunctionInfo& info);
     void listWorlds(JQFunctionInfo& info);
+    void deleteWorld(JQFunctionInfo& info);
     void worldJobStatus(JQFunctionInfo& info);
     void finishWorldJob(JQFunctionInfo& info);
     void cancelWorldJob(JQFunctionInfo& info);

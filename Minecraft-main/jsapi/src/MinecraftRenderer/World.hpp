@@ -20,6 +20,9 @@ const char* saveRootPath();
 // Enumerate complete world directories under root and return a JSON object
 // {"root":"...","worlds":[...]} for the create/open UI.
 std::string listSavedWorldsJson(const std::string& root);
+// Remove one complete world directory beneath root. Returns false on an
+// invalid path, a symlink, or a filesystem error.
+bool deleteSavedWorld(const std::string& root, const std::string& path);
 // Legacy dimensions ONLY. Use World's runtime accessors for new code.
 constexpr int Width = 64;
 constexpr int Height = 48;

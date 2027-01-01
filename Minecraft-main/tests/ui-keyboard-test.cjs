@@ -132,6 +132,7 @@ function make(options = {}) {
     setTntMod(value) { calls.push(['tntMod', value]); return true; },
     setMinecartMod(value) { calls.push(['minecartMod', value]); return true; },
     setFullbright(value) { calls.push(['fullbright', value]); return true; },
+    deleteWorld(path) { calls.push(['deleteWorld', path]); return true; },
   };
   const context = vm.createContext({
     console: { error() {}, log() {} }, Date, performance: { now: () => now },
@@ -704,6 +705,29 @@ test('TNT and rail mods toggle through the native APIs', () => {
   assert.equal(p.modMinecart, true);
   assert.ok(h.calls.some(call => call[0] === 'tntMod' && call[1] === true));
   assert.ok(h.calls.some(call => call[0] === 'minecartMod' && call[1] === true));
+});
+
+test('deleting a saved world requires confirmation and clears its selection', () => {
+  const h = make({ nativeTouch: false });
+  const saved = '/userdisk/miniapp/data/mini_app/pkg/6d696e6563726166/data/worlds/world-1';
+  const deleted = [];
+  h.native.listWorlds = () => JSON.stringify({
+    root: '/userdisk/miniapp/data/mini_app/pkg/6d696e6563726166/data/worlds',
+    worlds: deleted.includes(saved) ? [] : [
+      { name: 'world-1', path: saved, seed: 42, size: [5120, 256, 5120], modified: 1000, format: 'mcworld-original-terrain' },
+    ],
+  });
+  const realDeleteWorld = h.native.deleteWorld;
+  h.native.deleteWorld = (path) => { deleted.push(path); return realDeleteWorld(path); };
+  h.mount();
+  h.page.requestDeleteSavedWorld(saved);
+  assert.equal(h.page.deleteConfirmPath, saved, 'Deletion opens a confirmation first');
+  assert.equal(h.page.deleteConfirmLabel, '42');
+  assert.equal(h.calls.some(call => call[0] === 'deleteWorld'), false, 'No native delete before confirmation');
+  h.page.confirmDeleteSavedWorld();
+  assert.ok(h.calls.some(call => call[0] === 'deleteWorld' && call[1] === saved));
+  assert.equal(h.page.lastWorldPath, '');
+  assert.equal(h.page.deleteConfirmPath, '');
 });
 
 // --- Input must not reach the world while the keyboard is open --------------

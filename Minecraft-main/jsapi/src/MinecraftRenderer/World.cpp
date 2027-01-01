@@ -1714,4 +1714,53 @@ std::string listSavedWorldsJson(const std::string& root) {
     out << "]}";
     return out.str();
 }
+
+namespace {
+bool removeSavedTree(int dirFd) {
+    const int duplicate = ::dup(dirFd);
+    if (duplicate < 0) return false;
+    DIR* listing = ::fdopendir(duplicate);
+    if (!listing) { ::close(duplicate); return false; }
+    const int fd = ::dirfd(listing);
+    bool ok = true;
+    for (;;) {
+        errno = 0;
+        struct dirent* item = ::readdir(listing);
+        if (!item) break;
+        const std::string name(item->d_name);
+        if (name == "." || name == "..") continue;
+        struct stat info {};
+        if (!mcdirstat::statAt(fd, name.c_str(), info)) { ok = false; continue; }
+        if (S_ISDIR(info.st_mode)) {
+            const int child = ::openat(fd, name.c_str(),
+                                       O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (child < 0) { ok = false; continue; }
+            const bool childOk = removeSavedTree(child);
+            ::close(child);
+            if (!childOk || ::unlinkat(fd, name.c_str(), AT_REMOVEDIR) != 0) ok = false;
+        } else if (::unlinkat(fd, name.c_str(), 0) != 0) {
+            ok = false;
+        }
+    }
+    ::closedir(listing);
+    return ok;
+}
+}
+
+bool deleteSavedWorld(const std::string& root, const std::string& path) {
+    try {
+        Directory parent = directory(root);
+        Directory world = directory(path.empty() || path[0] == '/' ? path : parent.path + "/" + path);
+        if (!beneath(world.path, parent.path)) return false;
+        const std::string name = world.path.substr(parent.path.size() + 1);
+        if (name.empty() || name.find('/') != std::string::npos || name.compare(0, 6, "world-") != 0)
+            return false;
+        if (!removeSavedTree(world.fd.value)) return false;
+        ::close(world.fd.value);
+        world.fd.value = -1;
+        return ::unlinkat(parent.fd.value, name.c_str(), AT_REMOVEDIR) == 0;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
 } // namespace mcworld

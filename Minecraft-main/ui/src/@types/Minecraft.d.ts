@@ -4,6 +4,7 @@ export declare class MinecraftRenderer {
     static beginCreateWorld(seed: number, worldSize: number, radius: number): boolean;
     static beginOpenWorld(path: string, radius: number): boolean;
     static listWorlds(): string;
+    static deleteWorld(path: string): boolean;
     static worldJobStatus(): string;
     static finishWorldJob(): string;
     static cancelWorldJob(): boolean;
