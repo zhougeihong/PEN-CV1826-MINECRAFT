@@ -54,6 +54,8 @@ public:
     void respawnPlayer(JQFunctionInfo& info);
     void setDifficulty(JQFunctionInfo& info);
     void setFullbright(JQFunctionInfo& info);
+    void setTntMod(JQFunctionInfo& info);
+    void setMinecartMod(JQFunctionInfo& info);
     void eatHeld(JQFunctionInfo& info);
     void containerInfo(JQFunctionInfo& info);
     void closeContainer(JQFunctionInfo& info);
@@ -98,6 +100,8 @@ private:
     float swing_ = 0;
     bool swinging_ = false;
     bool fullbright_ = false;
+    bool tntMod_ = false;
+    bool minecartMod_ = false;
     std::unique_ptr<mcworld::WorldJob> worldJob_;
     mcworld::ChunkPump chunkPump_;
     // Minimum spacing between chunk commits. Each commit republishes terrain and
@@ -115,6 +119,7 @@ private:
     // entry point that replaces world_ must go through here so the survival and
     // container stores are reopened for the new world.
     void adoptWorld(mcworld::World&& world, mcscene::Scene&& scene, mcinventory::Inventory&& inventory);
+    void maybeDetonateTnt();
     void* resolvePostFrame();
 };
 

@@ -46,6 +46,8 @@ const HUD_ITEMS = [
 ];
 const MOD_OPTIONS = [
     { id: 'fullbright', label: '夜视', description: '地形全亮，不改群系或存档' },
+    { id: 'tnt', label: 'TNT 爆炸', description: '挖掉 TNT 时引爆附近方块', native: true },
+    { id: 'minecart', label: '矿车铁轨', description: '站在铁轨上移动更快（简化版）', native: true },
     { id: 'noMobSpawning', label: '禁刷怪', description: '关闭 DoMobSpawning', rule: 'DoMobSpawning', ruleValue: false },
     { id: 'noFireSpreads', label: '禁火势', description: '关闭 FireSpreads', rule: 'FireSpreads', ruleValue: false },
     { id: 'naturalRegen', label: '自然回血', description: '开启 NaturalRegeneration', rule: 'NaturalRegeneration', ruleValue: true },
@@ -569,6 +571,8 @@ const index = defineComponent({
             gameSettingsError: '',
             modOptions: MOD_OPTIONS,
             modFullbright: false,
+            modTnt: false,
+            modMinecart: false,
             modSettingsError: '',
             hudItems: HUD_ITEMS,
             hudOptions: HUD_ITEMS.reduce((all, item) => { all[item.key] = true; return all; }, {}),
@@ -778,11 +782,15 @@ const index = defineComponent({
             return this.difficultyLabels[this.survival.difficulty] || '--';
         },
         modRows() {
-            return MOD_OPTIONS.map(mod => {
-                const enabled = mod.id === 'fullbright'
-                    ? this.modFullbright
-                    : !!(this.worldRules && mod.rule && this.worldRules.rules[mod.rule] === mod.ruleValue);
-                return { id: mod.id, label: mod.label, description: mod.description, enabled };
+            return MOD_OPTIONS.map((mod, index) => {
+                const enabled = mod.id === 'fullbright' ? this.modFullbright
+                    : mod.id === 'tnt' ? this.modTnt
+                        : mod.id === 'minecart' ? this.modMinecart
+                            : !!(this.worldRules && mod.rule && this.worldRules.rules[mod.rule] === mod.ruleValue);
+                return {
+                    id: mod.id, label: mod.label, description: mod.description, enabled,
+                    left: 12 + (index % 2) * 392, top: 26 + Math.floor(index / 2) * 42,
+                };
             });
         },
         keepInventoryOn() {
@@ -1751,6 +1759,25 @@ const index = defineComponent({
                         throw new Error('native 返回失败');
                     }
                     this.modFullbright = !this.modFullbright;
+                    this.modSettingsError = '';
+                }
+                catch (e) {
+                    this.modSettingsError = '模组切换失败: ' + errorMessage(e);
+                }
+                return;
+            }
+            if (mod.id === 'tnt' || mod.id === 'minecart') {
+                const flag = mod.id === 'tnt' ? this.modTnt : this.modMinecart;
+                try {
+                    const setter = mod.id === 'tnt' ? worldRenderer.setTntMod : worldRenderer.setMinecartMod;
+                    if (!setter)
+                        throw new Error('native 模组接口未接入');
+                    if (setter(!flag) !== true)
+                        throw new Error('native 返回失败');
+                    if (mod.id === 'tnt')
+                        this.modTnt = !flag;
+                    else
+                        this.modMinecart = !flag;
                     this.modSettingsError = '';
                 }
                 catch (e) {

@@ -196,6 +196,8 @@ public:
     // Face: 0 down, 1 up, 2 -Z, 3 +Z, 4 -X, 5 +X; -1 if eye starts inside.
     BlockHit pick(float yawDegrees, float pitchDegrees, float reach = 5.0f) const;
     bool mine(float yawDegrees, float pitchDegrees, float reach = 5.0f);
+    // Remove breakable blocks in a sphere; used by the optional TNT gameplay mod.
+    bool explodeAt(int x, int y, int z, float radius);
     // Current zero-based catalog index from the last successful mine, else -1.
     int lastMinedBlock() const { return lastMinedBlock_; }
     // Most recent terrain edit (mine/place/interact) in absolute cell coords, so

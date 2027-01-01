@@ -804,6 +804,40 @@ bool World::mine(float yawDegrees, float pitchDegrees, float reach) {
     return true;
 }
 
+bool World::explodeAt(int cx, int cy, int cz, float radius) {
+    requireLoaded();
+    if (!std::isfinite(radius) || radius <= 0.0f || radius > 16.0f) return false;
+    const int extent = int(std::ceil(radius));
+    int changed = 0;
+    for (int dy = -extent; dy <= extent; ++dy) {
+        for (int dz = -extent; dz <= extent; ++dz) {
+            for (int dx = -extent; dx <= extent; ++dx) {
+                if (float(dx * dx + dy * dy + dz * dz) > radius * radius) continue;
+                const int x = cx + dx, y = cy + dy, z = cz + dz;
+                if (x < 0 || x >= width() || y <= 0 || y >= height() || z < 0 || z >= depth() ||
+                    !chunkLoaded(x, z)) continue;
+                const uint16_t block = blockAt(x, y, z);
+                if (!block || !breakable(block)) continue;
+                if (original_) {
+                    if (original_->setBlock(x, y, z, 0)) ++changed;
+                } else {
+                    const uint32_t index = uint32_t(cell(x, y, z));
+                    if (!blocks_[index]) continue;
+                    blocks_[index] = 0;
+                    edits_.insert(std::lower_bound(edits_.begin(), edits_.end(), index), index);
+                    --blockCount_;
+                    ++changed;
+                }
+            }
+        }
+    }
+    if (!changed) return false;
+    revision_ = nextRevision();
+    dirty_ = terrainDirty_ = true;
+    lastEdit_ = {cx, cy, cz, revision_};
+    return true;
+}
+
 bool World::place(float yawDegrees, float pitchDegrees, int catalogIndex, float reach) {
     requireLoaded();
     if (catalogIndex < 0 || catalogIndex >= legacy::kBlockCount) return false;

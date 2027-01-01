@@ -17,6 +17,7 @@
 #include <vector>
 #include <cstdint>
 #include <cmath>
+#include <cstring>
 
 JSMinecraftRenderer::JSMinecraftRenderer()
 {
@@ -36,6 +37,17 @@ void* JSMinecraftRenderer::resolvePostFrame()
     // Intentionally disabled: this firmware does not export the old
     // SurfaceImpl::postFrame contract. Frame presentation goes through Canvas.
     return nullptr;
+}
+
+void JSMinecraftRenderer::maybeDetonateTnt()
+{
+    if (!tntMod_ || !world_.loaded()) return;
+    const int mined = world_.lastMinedBlock();
+    if (mined < 0 || mined >= legacy::kBlockCount) return;
+    if (std::strcmp(legacy::kBlockSpecs[mined].key, "tnt") != 0) return;
+    const auto edit = world_.lastEdit();
+    if (edit.revision == 0) return;
+    world_.explodeAt(edit.x, edit.y, edit.z, 3.5f);
 }
 
 void JSMinecraftRenderer::render(JQFunctionInfo& info)
@@ -411,8 +423,17 @@ void JSMinecraftRenderer::renderWorld(JQFunctionInfo& info)
                                 float(std::clamp(pitch, -80.0, 80.0)), float(width) / float(height));
         // Survival: a dead player is frozen; eating slows input (LocalPlayer.cpp:227).
         const float moveScale = survival_.dead() ? 0.0f : survival_.movementScale();
-        world_.update(elapsed, float(std::clamp(forward, -1.0, 1.0)) * moveScale,
-                      float(std::clamp(strafe, -1.0, 1.0)) * moveScale, jump != 0 && !survival_.dead(),
+        float railBoost = 1.0f;
+        if (minecartMod_) {
+            const int railX = int(std::floor(world_.playerX()));
+            const int railY = int(std::floor(world_.playerY() - 0.05f));
+            const int railZ = int(std::floor(world_.playerZ()));
+            const uint16_t under = world_.blockAt(railX, railY, railZ);
+            if (under > 0 && under <= legacy::kBlockCount &&
+                std::strcmp(legacy::kBlockSpecs[under - 1].key, "rail") == 0) railBoost = 1.35f;
+        }
+        world_.update(elapsed, float(std::clamp(forward, -1.0, 1.0)) * moveScale * railBoost,
+                      float(std::clamp(strafe, -1.0, 1.0)) * moveScale * railBoost, jump != 0 && !survival_.dead(),
                       float(std::remainder(yaw, 360.0)));
         scene_.update(world_, elapsed);
         const auto survivalResult = mcplayer::survivalFrame(survival_, world_, scene_, inventory_, elapsed);
@@ -421,7 +442,10 @@ void JSMinecraftRenderer::renderWorld(JQFunctionInfo& info)
         const auto& mining = gameActions_.tickMining(world_, inventory_, miningYaw_, miningPitch_,
                                                     miningHeld_ && !inventoryOpen_ && !containers_.opened() &&
                                                     !survival_.dead(), elapsed);
-        if (mining.broken) survival_.exhaust(.025f); // Tile.cpp:1232 EXHAUSTION_MINE.
+        if (mining.broken) {
+            survival_.exhaust(.025f); // Tile.cpp:1232 EXHAUSTION_MINE.
+            maybeDetonateTnt();
+        }
         miningEffects_.update(world_, elapsed, mining);
         if ((mining.active || mining.broken) && (!swinging_ || swing_ >= 0.5f)) { swing_ = 0; swinging_ = true; }
         auto& buffer = frameBuffers_[frameBufferIndex_];
@@ -518,7 +542,8 @@ void JSMinecraftRenderer::mineWorld(JQFunctionInfo& info)
         if (!std::isfinite(yaw) || !std::isfinite(pitch)) throw std::runtime_error("Invalid mining angles");
         if (!swinging_ || swing_ >= 0.5f) { swing_ = 0; swinging_ = true; }
         const bool mined = gameActions_.tickMining(world_, inventory_, float(std::remainder(yaw, 360.0)),
-                                                   float(std::clamp(pitch, -80.0, 80.0)), true, .05f).broken;
+                                                    float(std::clamp(pitch, -80.0, 80.0)), true, .05f).broken;
+        if (mined) maybeDetonateTnt();
         info.GetReturnValue().Set(JS_NewBool(info.GetContext(), mined));
     } catch (const std::exception& e) {
         info.GetReturnValue().ThrowInternalError(e.what());
@@ -613,6 +638,28 @@ void JSMinecraftRenderer::setFullbright(JQFunctionInfo& info)
         const int value = JS_ToBool(info.GetContext(), info[0]);
         if (value < 0) { info.GetReturnValue().Set(JS_EXCEPTION); return; }
         fullbright_ = value != 0;
+        info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true));
+    } catch (const std::exception& e) { info.GetReturnValue().ThrowInternalError(e.what()); }
+}
+
+void JSMinecraftRenderer::setTntMod(JQFunctionInfo& info)
+{
+    try {
+        if (info.Length() < 1) throw std::runtime_error("TNT mod flag is required");
+        const int value = JS_ToBool(info.GetContext(), info[0]);
+        if (value < 0) { info.GetReturnValue().Set(JS_EXCEPTION); return; }
+        tntMod_ = value != 0;
+        info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true));
+    } catch (const std::exception& e) { info.GetReturnValue().ThrowInternalError(e.what()); }
+}
+
+void JSMinecraftRenderer::setMinecartMod(JQFunctionInfo& info)
+{
+    try {
+        if (info.Length() < 1) throw std::runtime_error("Minecart mod flag is required");
+        const int value = JS_ToBool(info.GetContext(), info[0]);
+        if (value < 0) { info.GetReturnValue().Set(JS_EXCEPTION); return; }
+        minecartMod_ = value != 0;
         info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true));
     } catch (const std::exception& e) { info.GetReturnValue().ThrowInternalError(e.what()); }
 }
@@ -981,6 +1028,8 @@ JSValue createMinecraftRenderer(JQModuleEnv* env)
     tpl->SetProtoMethod("respawnPlayer", &JSMinecraftRenderer::respawnPlayer);
     tpl->SetProtoMethod("setDifficulty", &JSMinecraftRenderer::setDifficulty);
     tpl->SetProtoMethod("setFullbright", &JSMinecraftRenderer::setFullbright);
+    tpl->SetProtoMethod("setTntMod", &JSMinecraftRenderer::setTntMod);
+    tpl->SetProtoMethod("setMinecartMod", &JSMinecraftRenderer::setMinecartMod);
     tpl->SetProtoMethod("eatHeld", &JSMinecraftRenderer::eatHeld);
     tpl->SetProtoMethod("containerInfo", &JSMinecraftRenderer::containerInfo);
     tpl->SetProtoMethod("closeContainer", &JSMinecraftRenderer::closeContainer);

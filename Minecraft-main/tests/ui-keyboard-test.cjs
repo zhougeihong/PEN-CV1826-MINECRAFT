@@ -129,6 +129,9 @@ function make(options = {}) {
     },
     cancelWorldJob() { return true; },
     finishWorldJob() { return JSON.stringify({ ...info(), path: '/tmp/mc/live', seed: 42 }); },
+    setTntMod(value) { calls.push(['tntMod', value]); return true; },
+    setMinecartMod(value) { calls.push(['minecartMod', value]); return true; },
+    setFullbright(value) { calls.push(['fullbright', value]); return true; },
   };
   const context = vm.createContext({
     console: { error() {}, log() {} }, Date, performance: { now: () => now },
@@ -684,6 +687,23 @@ test('a completed open job accepts the persistent world path and enters world mo
   assert.equal(h.page.worldMode, true, 'Persistent save must enter world mode');
   assert.equal(h.page.worldPath, saved);
   assert.ok(h.calls.some(call => call[0] === 'beginOpen' && call[1] === saved));
+});
+
+test('TNT and rail mods toggle through the native APIs', () => {
+  const h = make({ nativeTouch: false });
+  h.native.beginTouch = () => false;
+  h.mount();
+  h.enter();
+  const p = h.page;
+  p.nativeTouchStarted = false;
+  p.nativeTouchAvailable = false;
+  p.settingsPanelOpen = true;
+  p.toggleMod('tnt');
+  p.toggleMod('minecart');
+  assert.equal(p.modTnt, true);
+  assert.equal(p.modMinecart, true);
+  assert.ok(h.calls.some(call => call[0] === 'tntMod' && call[1] === true));
+  assert.ok(h.calls.some(call => call[0] === 'minecartMod' && call[1] === true));
 });
 
 // --- Input must not reach the world while the keyboard is open --------------
