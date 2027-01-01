@@ -22,6 +22,8 @@ export declare class MinecraftRenderer {
     static setMiningInput(held: boolean, yaw: number, pitch: number): boolean;
     static miningInfo(): string;
     static setGameMode(mode: 'creative' | 'survival'): string;
+    static setDifficulty(difficulty: number): string;
+    static setFullbright(enabled: boolean): boolean;
     static setSceneTime(dayTicks: number): string;
     static setWorldRule(rule: string, value: boolean): string;
     static teleportPlayer(x: number, y: number, z: number): string;

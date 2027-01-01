@@ -53,6 +53,7 @@ public:
     void survivalInfo(JQFunctionInfo& info);
     void respawnPlayer(JQFunctionInfo& info);
     void setDifficulty(JQFunctionInfo& info);
+    void setFullbright(JQFunctionInfo& info);
     void eatHeld(JQFunctionInfo& info);
     void containerInfo(JQFunctionInfo& info);
     void closeContainer(JQFunctionInfo& info);
@@ -96,6 +97,7 @@ private:
     float walkPhase_ = 0;
     float swing_ = 0;
     bool swinging_ = false;
+    bool fullbright_ = false;
     std::unique_ptr<mcworld::WorldJob> worldJob_;
     mcworld::ChunkPump chunkPump_;
     // Minimum spacing between chunk commits. Each commit republishes terrain and

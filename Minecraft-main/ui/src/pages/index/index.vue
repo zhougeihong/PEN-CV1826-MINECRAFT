@@ -42,7 +42,7 @@
         <text class="button-text">重置</text>
       </div>
       <div class="toolbar-button create-button" @touchstart="openCreateWorldPanel" @click="openCreateWorldPanel">
-        <text class="button-text">创建新世界</text>
+        <text class="button-text">创建存档世界</text>
       </div>
       <div v-if="lastWorldPath" class="toolbar-button continue-button" @click="continueWorld">
         <text class="button-text">打开最近存档</text>
@@ -204,8 +204,20 @@
         </div>
       </div>
       <text class="create-hint">存档保存在设备持久目录 · 退出/重启后仍可打开 · 不会替换原版存档</text>
-      <text class="generator-hint">多群系 · 建筑依原规则 · 昼夜 20 分钟 · 轻量 AI · 原洞穴/峡谷/矿物</text>
-      <text class="scene-hint">只加载玩家附近 · 进入新区块才排队 · 跨界可能短暂停顿</text>
+      <div class="create-mode-row">
+        <text class="size-label create-mode-label">模式</text>
+        <div v-for="option in worldModeOptions" :key="option.value" class="mode-option"
+          :class="{ 'mode-selected': selectedGameMode === option.value }"
+          @click="selectCreateGameMode(option.value)">
+          <text class="size-option-text">{{ option.label }}</text>
+        </div>
+        <text class="size-label difficulty-label">难度</text>
+        <div v-for="option in difficultyOptions" :key="option.value" class="difficulty-option"
+          :class="{ 'difficulty-selected': selectedDifficulty === option.value }"
+          @click="selectCreateDifficulty(option.value)">
+          <text class="size-option-text">{{ option.label }}</text>
+        </div>
+      </div>
       <div class="create-radius-row">
         <text class="size-label">渲染距离</text>
         <div v-for="option in renderRadiusOptions" :key="option.radius" class="radius-option"
@@ -323,6 +335,12 @@
           <text class="button-text">{{ keepInventoryOn === null ? '--' : keepInventoryOn ? '已开启' : '已关闭' }}</text>
         </div>
         <text class="settings-keep-note">{{ keepInventoryNote }}</text>
+        <text class="settings-section-label settings-difficulty-label">难度（当前：{{ difficultyLabel }}）</text>
+        <div v-for="option in difficultyOptions" :key="option.value" class="settings-choice settings-difficulty-choice"
+          :class="{ 'settings-choice-selected': survival && survival.difficulty === option.value }"
+          :style="{ left: (324 + option.value * 78) + 'px' }" @click="setDifficultyFromSettings(option.value)">
+          <text class="button-text">{{ option.label }}</text>
+        </div>
         <text class="settings-game-error">{{ gameSettingsError }}</text>
       </div>
 
@@ -336,6 +354,17 @@
         </div>
         <div class="settings-choice hud-all-on" @click="setAllHudItems(true)"><text class="button-text">全部显示</text></div>
         <div class="settings-choice hud-all-off" @click="setAllHudItems(false)"><text class="button-text">全部隐藏</text></div>
+      </div>
+
+      <div v-if="settingsTab === 'mods'" class="settings-body">
+        <text class="settings-section-label">内置模组（本地运行，不改变存档格式）</text>
+        <div v-for="(mod, index) in modRows" :key="mod.id" class="mod-option"
+          :style="{ top: (26 + index * 38) + 'px' }" @click="toggleMod(mod.id)">
+          <div class="mod-check" :class="{ 'mod-check-on': mod.enabled }"></div>
+          <text class="mod-name">{{ mod.label }}</text>
+          <text class="mod-desc">{{ mod.description }}</text>
+        </div>
+        <text class="mod-error">{{ modSettingsError }}</text>
       </div>
     </div>
 

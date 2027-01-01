@@ -429,16 +429,17 @@ void JSMinecraftRenderer::renderWorld(JQFunctionInfo& info)
         buffer.resize(size_t(width) * height);
         worldrender::LightingSettings lighting;
         lighting.moonPhase = int((scene_.ticks() / 24000) % 8);
+        const float daylight = fullbright_ ? 1.0f : scene_.daylight();
         renderWorldFrame(buffer.data(), width, height, world_, float(std::remainder(yaw, 360.0)),
                          float(std::clamp(pitch, -80.0, 80.0)), std::clamp(pixelStep, 1, 4),
-                         scene_.daylight(), scene_.timeOfDay(), lighting);
+                         daylight, scene_.timeOfDay(), lighting);
         miningEffects_.render(buffer.data(), width, height, world_,
                               float(std::remainder(yaw, 360.0)),
                               float(std::clamp(pitch, -80.0, 80.0)));
         renderMobOverlay(buffer.data(), width, height, world_, float(std::remainder(yaw, 360.0)),
-                         float(std::clamp(pitch, -80.0, 80.0)), scene_.mobs(), scene_.daylight());
+                         float(std::clamp(pitch, -80.0, 80.0)), scene_.mobs(), daylight);
         renderItemOverlay(buffer.data(), width, height, world_, float(std::remainder(yaw, 360.0)),
-                          float(std::clamp(pitch, -80.0, 80.0)), scene_.items(), scene_.daylight(), scene_.partialTick());
+                          float(std::clamp(pitch, -80.0, 80.0)), scene_.items(), daylight, scene_.partialTick());
         }
         walkPhase_ += elapsed * ((std::abs(forward) + std::abs(strafe)) > 0.01 ? 9.0f : 0.0f);
         if (swinging_) {
@@ -602,6 +603,17 @@ void JSMinecraftRenderer::setDifficulty(JQFunctionInfo& info)
         if (!survival_.setDifficulty(value)) throw std::runtime_error("Invalid difficulty");
         survival_.save(world_);
         info.GetReturnValue().Set(JS_NewString(info.GetContext(), survival_.infoJson().c_str()));
+    } catch (const std::exception& e) { info.GetReturnValue().ThrowInternalError(e.what()); }
+}
+
+void JSMinecraftRenderer::setFullbright(JQFunctionInfo& info)
+{
+    try {
+        if (info.Length() < 1) throw std::runtime_error("Fullbright flag is required");
+        const int value = JS_ToBool(info.GetContext(), info[0]);
+        if (value < 0) { info.GetReturnValue().Set(JS_EXCEPTION); return; }
+        fullbright_ = value != 0;
+        info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true));
     } catch (const std::exception& e) { info.GetReturnValue().ThrowInternalError(e.what()); }
 }
 void JSMinecraftRenderer::eatHeld(JQFunctionInfo& info)
@@ -968,6 +980,7 @@ JSValue createMinecraftRenderer(JQModuleEnv* env)
     tpl->SetProtoMethod("survivalInfo", &JSMinecraftRenderer::survivalInfo);
     tpl->SetProtoMethod("respawnPlayer", &JSMinecraftRenderer::respawnPlayer);
     tpl->SetProtoMethod("setDifficulty", &JSMinecraftRenderer::setDifficulty);
+    tpl->SetProtoMethod("setFullbright", &JSMinecraftRenderer::setFullbright);
     tpl->SetProtoMethod("eatHeld", &JSMinecraftRenderer::eatHeld);
     tpl->SetProtoMethod("containerInfo", &JSMinecraftRenderer::containerInfo);
     tpl->SetProtoMethod("closeContainer", &JSMinecraftRenderer::closeContainer);

@@ -26,6 +26,7 @@ const CHUNK_RANGE_STOPS = Array.from({ length: CHUNK_RANGE_MAX }, (_, i) => i + 
 const SETTINGS_TABS = [
     { key: 'chunks', label: '区块距离' },
     { key: 'game', label: '游戏' },
+    { key: 'mods', label: '模组' },
     { key: 'hud', label: '调试信息' },
 ];
 // Order is the display order inside each HUD line.
@@ -42,6 +43,12 @@ const HUD_ITEMS = [
     { key: 'target', label: '瞄准目标' },
     { key: 'kills', label: '击杀数' },
     { key: 'mode', label: '游戏模式' },
+];
+const MOD_OPTIONS = [
+    { id: 'fullbright', label: '夜视', description: '地形全亮，不改群系或存档' },
+    { id: 'noMobSpawning', label: '禁刷怪', description: '关闭 DoMobSpawning', rule: 'DoMobSpawning', ruleValue: false },
+    { id: 'noFireSpreads', label: '禁火势', description: '关闭 FireSpreads', rule: 'FireSpreads', ruleValue: false },
+    { id: 'naturalRegen', label: '自然回血', description: '开启 NaturalRegeneration', rule: 'NaturalRegeneration', ruleValue: true },
 ];
 // Matches .world-hud padding and .world-hud-text line height in index.less.
 const HUD_LINE_HEIGHT = 12;
@@ -180,6 +187,16 @@ const WORLD_SIZE_OPTIONS = [
     { label: '小', size: 1024 },
     { label: '中', size: 3072 },
     { label: '大', size: 5120 },
+];
+const WORLD_MODE_OPTIONS = [
+    { value: 'creative', label: '创造' },
+    { value: 'survival', label: '生存' },
+];
+const DIFFICULTY_OPTIONS = [
+    { value: 0, label: '和平' },
+    { value: 1, label: '简单' },
+    { value: 2, label: '普通' },
+    { value: 3, label: '困难' },
 ];
 // Chat/command surface. The log is local echo only; nothing leaves the device.
 const CHAT_MAX_LENGTH = 100;
@@ -501,10 +518,13 @@ function readContainer(json) {
 }
 function readWorldMetadata(json) {
     const info = JSON.parse(json);
-    if (!info || typeof info.path !== 'string' || !/^\/tmp\/mc\/.+/.test(info.path) ||
+    const persistentRoot = '/userdisk/miniapp/data/mini_app/pkg/6d696e6563726166/data/worlds';
+    const validPath = typeof info?.path === 'string' &&
+        (info.path.startsWith(persistentRoot + '/') || /^\/tmp\/mc\/.+/.test(info.path));
+    if (!info || typeof info.path !== 'string' || !validPath ||
         info.path.split('/').some((part) => part === '..') ||
         typeof info.seed !== 'number' || !isFinite(info.seed)) {
-        throw new Error('世界信息无效（需位于 /tmp/mc/ 下）');
+        throw new Error('世界信息无效（需位于持久存档目录或 /tmp/mc/ 下）');
     }
     readWorldInfo(info);
     return info;
@@ -547,6 +567,9 @@ const index = defineComponent({
             settingsTabs: SETTINGS_TABS,
             chunkRangeStops: CHUNK_RANGE_STOPS,
             gameSettingsError: '',
+            modOptions: MOD_OPTIONS,
+            modFullbright: false,
+            modSettingsError: '',
             hudItems: HUD_ITEMS,
             hudOptions: HUD_ITEMS.reduce((all, item) => { all[item.key] = true; return all; }, {}),
             chatPanelOpen: false,
@@ -592,6 +615,12 @@ const index = defineComponent({
             worldRules: null,
             worldSizeOptions: WORLD_SIZE_OPTIONS,
             selectedWorldSize: 5120,
+            worldModeOptions: WORLD_MODE_OPTIONS,
+            selectedGameMode: 'creative',
+            difficultyOptions: DIFFICULTY_OPTIONS,
+            selectedDifficulty: 2,
+            worldJobGameMode: 'creative',
+            worldJobDifficulty: 2,
             worldSize: [],
             worldScene: null,
             worldBiome: null,
@@ -742,6 +771,19 @@ const index = defineComponent({
             if (!this.inventoryState)
                 return '状态未就绪';
             return this.inventoryState.gameMode === 'creative' ? '创造' : '生存';
+        },
+        difficultyLabel() {
+            if (!this.survival)
+                return '--';
+            return this.difficultyLabels[this.survival.difficulty] || '--';
+        },
+        modRows() {
+            return MOD_OPTIONS.map(mod => {
+                const enabled = mod.id === 'fullbright'
+                    ? this.modFullbright
+                    : !!(this.worldRules && mod.rule && this.worldRules.rules[mod.rule] === mod.ruleValue);
+                return { id: mod.id, label: mod.label, description: mod.description, enabled };
+            });
         },
         keepInventoryOn() {
             return this.worldRules ? this.worldRules.rules.KeepInventory : null;
@@ -1162,7 +1204,11 @@ const index = defineComponent({
             this.lastFrameAt = started;
             if (this.worldMode) {
                 // Native makes every World access safe during the live pump. Only exclusive jobs block input.
-                this.refreshChunkLoadStatus();
+                const statusNow = clockNow();
+                if (this.chunkLoading || statusNow - (this._lastChunkStatusAt || 0) >= 200) {
+                    this._lastChunkStatusAt = statusNow;
+                    this.refreshChunkLoadStatus();
+                }
                 this.pollNativeTouch();
                 if (this.saveExitPending && !this.chunkLoading)
                     this.saveAndExit();
@@ -1673,6 +1719,54 @@ const index = defineComponent({
             if (outcome.ok)
                 this.pushChat('reply', outcome.text);
         },
+        setDifficultyFromSettings(value) {
+            if (!this.worldMode || !this.settingsPanelOpen || this.worldBusy || this.chunkLoading ||
+                this.saveExitPending || !DIFFICULTY_OPTIONS.some(option => option.value === value))
+                return;
+            if (this.survival && this.survival.difficulty === value)
+                return;
+            try {
+                if (!worldRenderer.setDifficulty)
+                    throw new Error('native setDifficulty 未接入');
+                this.survival = readSurvival(JSON.parse(worldRenderer.setDifficulty(value)));
+                this.gameSettingsError = '';
+                this.worldDirty = true;
+            }
+            catch (e) {
+                this.gameSettingsError = '设置难度失败: ' + errorMessage(e);
+            }
+        },
+        toggleMod(id) {
+            if (!this.worldMode || !this.settingsPanelOpen || this.worldBusy ||
+                this.chunkLoading || this.saveExitPending)
+                return;
+            const mod = MOD_OPTIONS.find(option => option.id === id);
+            if (!mod)
+                return;
+            if (mod.id === 'fullbright') {
+                try {
+                    if (!worldRenderer.setFullbright)
+                        throw new Error('native setFullbright 未接入');
+                    if (worldRenderer.setFullbright(!this.modFullbright) !== true) {
+                        throw new Error('native 返回失败');
+                    }
+                    this.modFullbright = !this.modFullbright;
+                    this.modSettingsError = '';
+                }
+                catch (e) {
+                    this.modSettingsError = '模组切换失败: ' + errorMessage(e);
+                }
+                return;
+            }
+            if (mod.rule) {
+                const current = !!(this.worldRules && this.worldRules.rules[mod.rule] === mod.ruleValue);
+                const outcome = this.commandGameRule([mod.rule, String(!current)]);
+                if (outcome.ok)
+                    this.modSettingsError = '';
+                else
+                    this.modSettingsError = outcome.text;
+            }
+        },
         respawn() {
             if (!this.worldMode || this.worldBusy || this.chunkLoading)
                 return;
@@ -1730,6 +1824,18 @@ const index = defineComponent({
                 !WORLD_SIZE_OPTIONS.some(option => option.size === size))
                 return;
             this.selectedWorldSize = size;
+        },
+        selectCreateGameMode(mode) {
+            if (this.worldMode || this.worldBusy ||
+                !WORLD_MODE_OPTIONS.some(option => option.value === mode))
+                return;
+            this.selectedGameMode = mode;
+        },
+        selectCreateDifficulty(value) {
+            if (this.worldMode || this.worldBusy ||
+                !DIFFICULTY_OPTIONS.some(option => option.value === value))
+                return;
+            this.selectedDifficulty = value;
         },
         openCreatePanel() {
             if (this.worldMode || this.worldBusy)
@@ -2338,6 +2444,10 @@ const index = defineComponent({
             const generation = ++this.worldJobGeneration;
             this.worldBusy = true;
             this.worldJobCreated = created;
+            if (created) {
+                this.worldJobGameMode = this.selectedGameMode;
+                this.worldJobDifficulty = this.selectedDifficulty;
+            }
             this.worldJobCancelRequested = false;
             this.worldJobCancelPending = false;
             this.worldJobError = '';
@@ -2438,6 +2548,8 @@ const index = defineComponent({
                         if (generation !== this.worldJobGeneration || !this.pageMounted || !this.pageVisible)
                             return;
                         this.enterWorld(info, this.worldJobCreated);
+                        if (this.worldJobCreated)
+                            this.applyCreationSettings();
                         this.completeWorldJob('');
                     }
                     catch (e) {
@@ -2472,6 +2584,28 @@ const index = defineComponent({
                 this.refreshInventory();
             }
             this.startRenderLoop();
+        },
+        applyCreationSettings() {
+            let error = '';
+            try {
+                if (!worldRenderer.setGameMode)
+                    throw new Error('native setGameMode 未接入');
+                this.applyInventory(worldRenderer.setGameMode(this.worldJobGameMode));
+            }
+            catch (e) {
+                error = '模式: ' + errorMessage(e);
+            }
+            try {
+                if (!worldRenderer.setDifficulty)
+                    throw new Error('native setDifficulty 未接入');
+                const info = JSON.parse(worldRenderer.setDifficulty(this.worldJobDifficulty));
+                this.survival = readSurvival(info);
+            }
+            catch (e) {
+                error += (error ? '；' : '') + '难度: ' + errorMessage(e);
+            }
+            if (error)
+                this.actionMessage = '创建设置部分失败：' + error;
         },
         enterWorld(info, created) {
             this.resetMovement();

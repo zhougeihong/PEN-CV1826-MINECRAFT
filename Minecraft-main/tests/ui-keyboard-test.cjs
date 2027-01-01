@@ -664,6 +664,28 @@ test('saved worlds are enumerated at startup and can be reopened after exit', ()
     'Opening a listed world calls the native open-world job');
 });
 
+test('a completed open job accepts the persistent world path and enters world mode', () => {
+  const h = make({ nativeTouch: false });
+  const saved = '/userdisk/miniapp/data/mini_app/pkg/6d696e6563726166/data/worlds/world-1';
+  const meta = {
+    player: { x: 10, y: 65, z: 12 }, size: [5120, 256, 5120],
+    stream: { radius: 1, loaded: 9, queued: 0, target: 9, totalGenerated: 9 },
+    scene: { ticks: 100, phase: 0.2, daylight: 1, mobs: 2 },
+  };
+  h.native.finishWorldJob = () => JSON.stringify({ ...meta, path: saved, seed: 42 });
+  h.native.worldJobStatus = () => JSON.stringify({
+    state: 'ready', stage: 'ready', progress: 100, loadedChunks: 9, totalChunks: 9,
+  });
+  h.mount();
+  h.page.openSavedWorld(saved);
+  assert.equal(h.page.worldBusy, true);
+  h.advance(1000);
+  h.runNextTimer();
+  assert.equal(h.page.worldMode, true, 'Persistent save must enter world mode');
+  assert.equal(h.page.worldPath, saved);
+  assert.ok(h.calls.some(call => call[0] === 'beginOpen' && call[1] === saved));
+});
+
 // --- Input must not reach the world while the keyboard is open --------------
 
 test('an open keyboard never moves the player or rotates the camera', () => {
