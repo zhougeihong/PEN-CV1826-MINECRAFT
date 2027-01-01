@@ -1087,8 +1087,25 @@ const index = defineComponent({
       catch (e: any) { this.actionMessage = '原版页面无法打开: ' + errorMessage(e); }
     },
     getNativeCanvasContext(): any {
-      const canvas = (this.$refs as any).gameCanvas;
+      const canvas = ((this.$refs as any) || {}).gameCanvas;
       const host = this as any;
+      const targetWidth = this.worldMode ? GUI_SURFACE_WIDTH : 960;
+      const targetHeight = this.worldMode ? GUI_SURFACE_HEIGHT : 266;
+      if (canvas && (Number(canvas.width) !== targetWidth || Number(canvas.height) !== targetHeight)) {
+        const before = String(canvas.width) + 'x' + String(canvas.height);
+        const logged = before + '->' + targetWidth + 'x' + targetHeight;
+        if (host._canvasSizeLogged !== logged) {
+          host._canvasSizeLogged = logged;
+          console.error('[mc] canvas surface ' + before + ' -> ' +
+            targetWidth + 'x' + targetHeight + ' world=' + this.worldMode);
+        }
+        try {
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          host._nativeCanvasContext = null;
+          host._mosaicFrame = null;
+        } catch (_) { /* The host may expose a read-only surface. */ }
+      }
       if (host._nativeCanvasElement === canvas && canvas && host._nativeCanvasContext) return host._nativeCanvasContext;
       host._nativeCanvasElement = canvas;
       host._nativeCanvasContext = null;
@@ -1107,6 +1124,7 @@ const index = defineComponent({
     presentNativeFrame(ctx: any, nativeFrame: any, width: number, height: number): boolean {
       const host = this as any;
       host._nativeFrameError = '';
+      let scaledContext = false;
       try {
         const count = width * height;
         const src = nativeFrame instanceof ArrayBuffer ? new Uint8Array(nativeFrame) : nativeFrame;
@@ -1117,6 +1135,22 @@ const index = defineComponent({
           return false;
         }
         const mode = !this.worldMode ? 'preview' : (this.inventoryPanelOpen || this.containerPanelOpen) ? 'panel' : 'play';
+        const canvas = ((this.$refs as any) || {}).gameCanvas;
+        const actualWidth = canvas && Number(canvas.width) > 0 ? Number(canvas.width) : width;
+        const actualHeight = canvas && Number(canvas.height) > 0 ? Number(canvas.height) : height;
+        const scaleX = actualWidth / width;
+        const scaleY = actualHeight / height;
+        if ((Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001) &&
+          typeof ctx.save === 'function' && typeof ctx.scale === 'function' && typeof ctx.restore === 'function') {
+          ctx.save();
+          ctx.scale(scaleX, scaleY);
+          scaledContext = true;
+          if (host._canvasScaleLogged !== actualWidth + 'x' + actualHeight) {
+            host._canvasScaleLogged = actualWidth + 'x' + actualHeight;
+            console.error('[mc] canvas scale ' + scaleX + ',' + scaleY +
+              ' actual=' + actualWidth + 'x' + actualHeight + ' logical=' + width + 'x' + height);
+          }
+        }
         type Region = { left: number; top: number; right: number; bottom: number; step: number };
         type Frame = {ctx: any; mode: string; width: number; height: number; regions: Region[]; colors: Uint32Array; offsets: Uint32Array; xy: Uint32Array; wh: Uint32Array; keys: Int32Array; styles: string[]};
         let cache: Frame = host._mosaicFrame;
@@ -1236,6 +1270,10 @@ const index = defineComponent({
         host._mosaicFrame = null; // A partial flush must force a full repaint next time.
         (this as any)._nativeFrameError = 'Canvas exception: ' + (error && error.message ? error.message : String(error));
         return false;
+      } finally {
+        if (scaledContext) {
+          try { ctx.restore(); } catch (_) { /* Best-effort restore. */ }
+        }
       }
     },
     openJsFallback() {
@@ -1812,6 +1850,14 @@ const index = defineComponent({
     },
 
     toggleMod(id: ModKey) {
+      const now = Date.now();
+      const host = this as any;
+      if (host._modTapId === id && now - (host._modTapAt || 0) < 300) return;
+      host._modTapId = id;
+      host._modTapAt = now;
+      console.error('[mc] mod tap ' + id + ' world=' + this.worldMode +
+        ' settings=' + this.settingsPanelOpen + ' busy=' + this.worldBusy +
+        ' chunks=' + this.chunkLoading + ' exit=' + this.saveExitPending);
       if (!this.worldMode || !this.settingsPanelOpen || this.worldBusy ||
         this.chunkLoading || this.saveExitPending) return;
       const mod = MOD_OPTIONS.find(option => option.id === id);

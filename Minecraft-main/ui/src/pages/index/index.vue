@@ -361,7 +361,8 @@
       <div v-if="settingsTab === 'mods'" class="settings-body">
         <text class="settings-section-label">内置模组（本地运行，不改变存档格式）</text>
         <div v-for="mod in modRows" :key="mod.id" class="mod-option"
-          :style="{ left: mod.left + 'px', top: mod.top + 'px' }" @click="toggleMod(mod.id)">
+          :style="{ left: mod.left + 'px', top: mod.top + 'px' }"
+          @touchstart="toggleMod(mod.id)" @click="toggleMod(mod.id)">
           <div class="mod-check" :class="{ 'mod-check-on': mod.enabled }"></div>
           <text class="mod-name">{{ mod.label }}</text>
           <text class="mod-desc">{{ mod.description }}</text>

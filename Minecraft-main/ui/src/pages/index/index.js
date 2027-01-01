@@ -924,8 +924,26 @@ const index = defineComponent({
             }
         },
         getNativeCanvasContext() {
-            const canvas = this.$refs.gameCanvas;
+            const canvas = (this.$refs || {}).gameCanvas;
             const host = this;
+            const targetWidth = this.worldMode ? GUI_SURFACE_WIDTH : 960;
+            const targetHeight = this.worldMode ? GUI_SURFACE_HEIGHT : 266;
+            if (canvas && (Number(canvas.width) !== targetWidth || Number(canvas.height) !== targetHeight)) {
+                const before = String(canvas.width) + 'x' + String(canvas.height);
+                const logged = before + '->' + targetWidth + 'x' + targetHeight;
+                if (host._canvasSizeLogged !== logged) {
+                    host._canvasSizeLogged = logged;
+                    console.error('[mc] canvas surface ' + before + ' -> ' +
+                        targetWidth + 'x' + targetHeight + ' world=' + this.worldMode);
+                }
+                try {
+                    canvas.width = targetWidth;
+                    canvas.height = targetHeight;
+                    host._nativeCanvasContext = null;
+                    host._mosaicFrame = null;
+                }
+                catch (_) { /* The host may expose a read-only surface. */ }
+            }
             if (host._nativeCanvasElement === canvas && canvas && host._nativeCanvasContext)
                 return host._nativeCanvasContext;
             host._nativeCanvasElement = canvas;
@@ -951,6 +969,7 @@ const index = defineComponent({
         presentNativeFrame(ctx, nativeFrame, width, height) {
             const host = this;
             host._nativeFrameError = '';
+            let scaledContext = false;
             try {
                 const count = width * height;
                 const src = nativeFrame instanceof ArrayBuffer ? new Uint8Array(nativeFrame) : nativeFrame;
@@ -961,6 +980,22 @@ const index = defineComponent({
                     return false;
                 }
                 const mode = !this.worldMode ? 'preview' : (this.inventoryPanelOpen || this.containerPanelOpen) ? 'panel' : 'play';
+                const canvas = (this.$refs || {}).gameCanvas;
+                const actualWidth = canvas && Number(canvas.width) > 0 ? Number(canvas.width) : width;
+                const actualHeight = canvas && Number(canvas.height) > 0 ? Number(canvas.height) : height;
+                const scaleX = actualWidth / width;
+                const scaleY = actualHeight / height;
+                if ((Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001) &&
+                    typeof ctx.save === 'function' && typeof ctx.scale === 'function' && typeof ctx.restore === 'function') {
+                    ctx.save();
+                    ctx.scale(scaleX, scaleY);
+                    scaledContext = true;
+                    if (host._canvasScaleLogged !== actualWidth + 'x' + actualHeight) {
+                        host._canvasScaleLogged = actualWidth + 'x' + actualHeight;
+                        console.error('[mc] canvas scale ' + scaleX + ',' + scaleY +
+                            ' actual=' + actualWidth + 'x' + actualHeight + ' logical=' + width + 'x' + height);
+                    }
+                }
                 let cache = host._mosaicFrame;
                 const repaint = !cache || cache.ctx !== ctx || cache.width !== width || cache.height !== height || cache.mode !== mode;
                 if (patch && (repaint || patch[0] !== 0x4d435231 || patch[1] !== cache.colors.length))
@@ -1107,6 +1142,14 @@ const index = defineComponent({
                 host._mosaicFrame = null; // A partial flush must force a full repaint next time.
                 this._nativeFrameError = 'Canvas exception: ' + (error && error.message ? error.message : String(error));
                 return false;
+            }
+            finally {
+                if (scaledContext) {
+                    try {
+                        ctx.restore();
+                    }
+                    catch (_) { /* Best-effort restore. */ }
+                }
             }
         },
         openJsFallback() {
@@ -1745,6 +1788,15 @@ const index = defineComponent({
             }
         },
         toggleMod(id) {
+            const now = Date.now();
+            const host = this;
+            if (host._modTapId === id && now - (host._modTapAt || 0) < 300)
+                return;
+            host._modTapId = id;
+            host._modTapAt = now;
+            console.error('[mc] mod tap ' + id + ' world=' + this.worldMode +
+                ' settings=' + this.settingsPanelOpen + ' busy=' + this.worldBusy +
+                ' chunks=' + this.chunkLoading + ' exit=' + this.saveExitPending);
             if (!this.worldMode || !this.settingsPanelOpen || this.worldBusy ||
                 this.chunkLoading || this.saveExitPending)
                 return;
